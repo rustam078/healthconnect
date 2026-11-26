@@ -1,6 +1,6 @@
 package in.healthconnect.ai.intent;
 
-// What the classifier found: the chosen Intent plus the model's raw reply. We keep the raw text
-// so that while learning/debugging we can see exactly what the model said before we mapped it.
-public record IntentResult(Intent intent, String rawReply) {
+// What the classifier found: the chosen intent name (from the ai_intent table) plus the model's raw
+// reply. We keep the raw text so that while learning/debugging we can see what the model said.
+public record IntentResult(String intent, String rawReply) {
 }

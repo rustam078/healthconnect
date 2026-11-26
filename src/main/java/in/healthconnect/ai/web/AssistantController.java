@@ -43,7 +43,7 @@ public class AssistantController {
     @PostMapping("/intent")
     public ResponseEntity<ApiResponse<Map<String, String>>> intent(@RequestBody Map<String, String> body) {
         IntentResult result = intentClassifier.classify(body.getOrDefault("question", ""));
-        Map<String, String> data = Map.of("intent", result.intent().name(), "raw", result.rawReply());
+        Map<String, String> data = Map.of("intent", result.intent(), "raw", result.rawReply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 
@@ -52,7 +52,7 @@ public class AssistantController {
     @PostMapping("/handle")
     public ResponseEntity<ApiResponse<Map<String, String>>> handle(@RequestBody Map<String, String> body) {
         HandledResult result = orchestrator.handle(body.getOrDefault("question", ""));
-        Map<String, String> data = Map.of("intent", result.intent().name(), "reply", result.reply());
+        Map<String, String> data = Map.of("intent", result.intent(), "reply", result.reply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 }

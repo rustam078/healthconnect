@@ -29,4 +29,5 @@ public class AiOrchestrator {
         log.info("[FLOW·ai][handle] intent={} replied", detected.intent());
         return new HandledResult(detected.intent(), reply);
     }
+    // (detected.intent() is now the intent name String, from the ai_intent table.)
 }

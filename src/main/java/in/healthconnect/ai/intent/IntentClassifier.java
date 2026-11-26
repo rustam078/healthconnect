@@ -7,38 +7,44 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
-// Phase 2 step-1: ask the LLM which Intent a user's message belongs to - and ONLY that.
-// No booking/reading happens yet; this just proves the model understands the request.
-// Every step logs with the [FLOW·ai][intent] tag so a wrong answer is easy to trace.
+import java.util.List;
+
+// Phase 2: ask the LLM which intent a user's message belongs to - and ONLY that. The list of intents
+// now comes from the ai_intent table (DB), so new intents need no recompile. Returns an intent name
+// (String). Falls back to GENERAL when there is no model or the reply is unclear.
 @Service
 public class IntentClassifier {
 
     private static final Logger log = LoggerFactory.getLogger(IntentClassifier.class);
+    private static final String DEFAULT_INTENT = "GENERAL";
 
     private final ModelGateway modelGateway;
+    private final AiIntentRepository intentRepository;
 
-    public IntentClassifier(ModelGateway modelGateway) {
+    public IntentClassifier(ModelGateway modelGateway, AiIntentRepository intentRepository) {
         this.modelGateway = modelGateway;
+        this.intentRepository = intentRepository;
     }
 
-    // Detect the Intent of a question. Falls back to GENERAL if no model or an unclear reply.
+    // Detect the intent name of a question using the enabled intents from the DB.
     public IntentResult classify(String question) {
         log.info("[FLOW·ai][intent] input question=\"{}\"", question);
-        ChatClient client = modelGateway.chatClient();
-        if (client == null) {
-            log.info("[FLOW·ai][intent] no model enabled -> GENERAL");
-            return new IntentResult(Intent.GENERAL, "no-model");
+        List<AiIntent> enabledIntents = intentRepository.findByEnabledTrueOrderByIdAsc();
+        ChatClient chatClient = modelGateway.chatClient();
+        if (chatClient == null) {
+            log.info("[FLOW·ai][intent] no model enabled -> {}", DEFAULT_INTENT);
+            return new IntentResult(DEFAULT_INTENT, "no-model");
         }
-        String raw = askModel(client, question);
-        Intent intent = match(raw);
-        log.info("[FLOW·ai][intent] raw=\"{}\" -> intent={}", raw, intent);
-        return new IntentResult(intent, raw);
+        String rawReply = askModel(chatClient, question, enabledIntents);
+        String intentName = match(rawReply, enabledIntents);
+        log.info("[FLOW·ai][intent] raw=\"{}\" -> intent={}", rawReply, intentName);
+        return new IntentResult(intentName, rawReply);
     }
 
     // One LLM call: the classifier rules (system) + the user's message. Reply = a single key.
-    private String askModel(ChatClient client, String question) {
+    private String askModel(ChatClient chatClient, String question, List<AiIntent> enabledIntents) {
         try {
-            String reply = client.prompt().system(systemPrompt()).user(question).call().content();
+            String reply = chatClient.prompt().system(systemPrompt(enabledIntents)).user(question).call().content();
             return reply == null ? "" : reply;
         } catch (Exception e) {
             log.warn("[FLOW·ai][intent] model call failed: {}", e.getMessage());
@@ -46,28 +52,28 @@ public class IntentClassifier {
         }
     }
 
-    // Find which Intent key appears in the model's reply; default GENERAL if none match.
-    private Intent match(String raw) {
-        String text = raw.toUpperCase();
-        for (Intent intent : Intent.values()) {
-            if (text.contains(intent.name())) {
-                return intent;
+    // Find which intent key appears in the model's reply; default GENERAL if none match.
+    private String match(String rawReply, List<AiIntent> enabledIntents) {
+        String replyUpper = rawReply.toUpperCase();
+        for (AiIntent candidate : enabledIntents) {
+            if (replyUpper.contains(candidate.getName().toUpperCase())) {
+                return candidate.getName();
             }
         }
-        return Intent.GENERAL;
+        return DEFAULT_INTENT;
     }
 
-    // Take the central prompt and fill {intentKeys} with the live list from the Intent enum.
-    private String systemPrompt() {
-        return AiPrompts.INTENT_CLASSIFY.replace("{intentKeys}", intentKeys());
+    // Take the central prompt and fill {intentKeys} with the live list from the DB.
+    private String systemPrompt(List<AiIntent> enabledIntents) {
+        return AiPrompts.INTENT_CLASSIFY.replace("{intentKeys}", intentKeyLines(enabledIntents));
     }
 
-    // Build the "- KEY: meaning" lines from the enum - the enum stays the source of truth.
-    private String intentKeys() {
-        StringBuilder keys = new StringBuilder();
-        for (Intent intent : Intent.values()) {
-            keys.append("- ").append(intent.name()).append(": ").append(intent.description()).append("\n");
+    // Build the "- KEY: meaning" lines from the enabled intents - the DB is the source of truth.
+    private String intentKeyLines(List<AiIntent> enabledIntents) {
+        StringBuilder keyLines = new StringBuilder();
+        for (AiIntent intent : enabledIntents) {
+            keyLines.append("- ").append(intent.getName()).append(": ").append(intent.getDescription()).append("\n");
         }
-        return keys.toString();
+        return keyLines.toString();
     }
 }
