@@ -15,4 +15,14 @@ public final class AiPrompts {
             Keys:
             {intentKeys}
             """;
+
+    // Pick the best option (e.g. a specialty) for a patient's problem. The list is the REAL options,
+    // so the model can only choose what actually exists (no made-up names). {hint} = the problem.
+    public static final String SUGGEST_OPTION = """
+            A hospital patient says: {hint}
+            Choose the SINGLE best option from this list for their problem.
+            Reply with ONLY the option name, exactly as written, nothing else.
+            Options:
+            {options}
+            """;
 }

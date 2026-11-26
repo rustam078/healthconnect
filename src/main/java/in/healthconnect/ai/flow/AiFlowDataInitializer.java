@@ -28,11 +28,14 @@ public class AiFlowDataInitializer implements CommandLineRunner {
         booking.setDefinitionJson("""
                 {
                   "steps": [
-                    { "type": "ASK",  "slot": "specialtyId", "question": "Kis specialty ka doctor chahiye? Specialty id batao." },
-                    { "type": "ASK",  "slot": "date", "question": "Kis din? (YYYY-MM-DD)" },
+                    { "type": "ASK", "slot": "symptom", "question": "Aapko kya problem ya takleef hai?" },
+                    { "type": "SUGGEST", "slot": "specialtyId", "from": "symptom",
+                      "optionsTool": "list_specialties", "labelKey": "name", "valueKey": "id",
+                      "question": "Aapki problem ke hisab se {{suggested}} theek rahega. 'haan' bolein, ya doosri specialty ka naam batayein." },
+                    { "type": "ASK", "slot": "date", "question": "Kis din? (YYYY-MM-DD)" },
                     { "type": "TOOL", "tool": "find_available_doctors",
                       "inputs": { "specialtyId": "{{specialtyId}}", "date": "{{date}}" }, "saveAs": "doctors" },
-                    { "type": "SAY",  "message": "Available doctors mil gaye (doctors slot me). Doctor select + booking agle step me." }
+                    { "type": "SAY", "message": "Available doctors mil gaye (doctors slot me). Doctor select + booking agle step me." }
                   ]
                 }
                 """);

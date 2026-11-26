@@ -116,9 +116,11 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 - **`FlowResult`** — record: runId + intent + status (AWAITING/COMPLETED) + reply + data(slots).
 - **`FlowRunStore`** — run ka state (slots/step/status) read/write + flow JSON → steps parse. Engine ko
   JDBC/JSON plumbing se door rakhta.
-- **`AiFlowEngine`** — **generic engine**: steps walk karo — ASK pe **pause** (slot ka answer maango),
-  TOOL pe **ToolExecutor** se chalao (output slot me), SAY pe reply set. State run pe, isliye flow
-  **kai turn** chal sakta (ASK pe ruko → user reply → resume). Read-only abhi (SUGGEST/CONFIRM/write Step-7).
+- **`AiFlowEngine`** — **generic engine**: ASK (user se slot), **SUGGEST** (options tool → LLM best
+  option → confirm → id silently set), TOOL (ToolExecutor), SAY (reply). State run pe → **multi-turn**
+  (ASK/SUGGEST pe ruko → resume). `awaiting_type` batata resume kaise padhe (ASK vs SUGGEST).
+- **`OptionSuggester`** — LLM se options (real list) me se best **label** chunwata (symptom se) — grounded
+  (sirf jo list me hai), warna pehla option. User **naam** deta; engine `matchValue` se **id** nikaalta.
 
 ### support
 - **`Placeholders`** — `{{name}}` ko values se bharne wali ek shared util (HTTP tool + flow engine dono use karte).
@@ -237,5 +239,6 @@ AssistantController.tool({name, params})
 | 4 | RUN_ID + audit (`observe/*`, MDC) | Flow-engine §6 |
 | 5 | tool registry (`ai_tool`) + ToolExecutor gate + **config-driven HTTP tool** (URL/mapping DB me, `{{placeholder}}`) + `CoreApiClient` boundary + patient tools (`list_specialties`, `find_available_doctors`) + `/tool` | Flow-engine §5 |
 | 6 | **flow engine**: `ai_flow` (DB JSON) + `AiFlowEngine` (ASK/TOOL/SAY) + multi-turn pause/resume (run slots/step) + `Placeholders` util | Flow-engine §6 |
+| 7a | **SUGGEST** step: `OptionSuggester` (LLM picks specialty from real list, grounded) + confirm + **name→id behind the scenes** (user id nahi deta); tool output → plain Java (slot round-trip) | Flow-engine §4 |
 
-**Next:** Step-7 — slot sources (LLM_SUGGEST specialty + confirm, SESSION), `book_appointment` write tool + **CONFIRM gate**, present choices.
+**Next:** Step-7b — `book_appointment` write tool + **CONFIRM gate** (write-before-confirm), doctor/slot **choice** present.

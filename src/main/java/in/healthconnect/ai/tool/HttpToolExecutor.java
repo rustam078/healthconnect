@@ -54,20 +54,19 @@ public class HttpToolExecutor {
         return body;
     }
 
-    // Return the node at output_schema.resultPath (dot path), or the whole response if none given.
+    // Return the data at output_schema.resultPath (dot path) as plain Java (List/Map/scalar), so it
+    // round-trips cleanly through the flow's slots. Whole response if no resultPath.
     private Object extractResult(JsonNode response, String outputSchemaJson) {
-        if (outputSchemaJson == null || outputSchemaJson.isBlank()) {
-            return response;
-        }
-        String resultPath = objectMapper.readTree(outputSchemaJson).path("resultPath").asString();
-        if (resultPath.isBlank()) {
-            return response;
-        }
         JsonNode node = response;
-        for (String step : resultPath.split("\\.")) {
-            node = node.path(step);
+        if (outputSchemaJson != null && !outputSchemaJson.isBlank()) {
+            String resultPath = objectMapper.readTree(outputSchemaJson).path("resultPath").asString();
+            if (!resultPath.isBlank()) {
+                for (String step : resultPath.split("\\.")) {
+                    node = node.path(step);
+                }
+            }
         }
-        return node;
+        return objectMapper.convertValue(node, Object.class);
     }
 
     private String emptyIfNull(String json) {

@@ -34,4 +34,7 @@ public class AiFlowRun extends BaseEntity {
 
     @Column(name = "awaiting_slot", length = 50)
     private String awaitingSlot;    // if AWAITING, the slot whose answer we are waiting for
+
+    @Column(name = "awaiting_type", length = 20)
+    private String awaitingType;    // how to read the answer: ASK (take as-is) or SUGGEST (confirm/pick)
 }
