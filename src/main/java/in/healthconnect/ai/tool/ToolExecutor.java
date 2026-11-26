@@ -41,6 +41,10 @@ public class ToolExecutor {
         if (missing != null) {
             return fail("missing required input: " + missing);
         }
+        // A write tool runs only once the user has confirmed (the flow sets __confirmed after CONFIRM).
+        if (tool.isConfirmRequired() && !"true".equals(String.valueOf(inputs.get("__confirmed")))) {
+            return fail("this tool needs confirmation first");
+        }
         return runByType(tool, inputs);
     }
 

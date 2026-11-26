@@ -116,9 +116,10 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 - **`FlowResult`** — record: runId + intent + status (AWAITING/COMPLETED) + reply + data(slots).
 - **`FlowRunStore`** — run ka state (slots/step/status) read/write + flow JSON → steps parse. Engine ko
   JDBC/JSON plumbing se door rakhta.
-- **`AiFlowEngine`** — **generic engine**: ASK (user se slot), **SUGGEST** (options tool → LLM best
-  option → confirm → id silently set), TOOL (ToolExecutor), SAY (reply). State run pe → **multi-turn**
-  (ASK/SUGGEST pe ruko → resume). `awaiting_type` batata resume kaise padhe (ASK vs SUGGEST).
+- **`AiFlowEngine`** — **generic engine**: ASK (user se slot), **SUGGEST** (LLM best option → confirm →
+  id silently), **CHOOSE** (list me se number/naam se pick → value+label+item), TOOL, **CONFIRM** (write
+  se pehle summary → haan/nahi), SAY. State run pe → **multi-turn**. `awaiting_type` (ASK/SUGGEST/CHOOSE/
+  CONFIRM) batata resume kaise padhe. Dotted path (`pickedDoctor.slots`) se nested list bhi.
 - **`OptionSuggester`** — LLM se options (real list) me se best **label** chunwata (symptom se) — grounded
   (sirf jo list me hai), warna pehla option. User **naam** deta; engine `matchValue` se **id** nikaalta.
 
@@ -141,11 +142,12 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
   http_method**, input_schema, output_schema (JSON). **Poori tool-definition DB me** — URL/mapping code
   me nahi. input_schema me `{required, query, body}` + `{{input}}` placeholders; output_schema me `resultPath`.
 - **`AiToolRepository`** — enabled tool by name (`findByNameAndEnabledTrue`).
-- **`AiToolDataInitializer`** — seeds **patient-facing** HTTP tools (patient token forward hota, isliye
-  customer-portal endpoints, admin wale nahi): `list_specialties` (GET /api/v1/specialties, no-payload) +
-  `find_available_doctors` (GET /api/v1/customer-portal/available-doctors?specialtyId&date).
-- **`ToolExecutor`** — **gate**: tool DB se load → required inputs check → **type pe branch** (HTTP →
-  HttpToolExecutor, CODE → registry handler) → `ToolResult`. Engine yahin se hi tool chalata (validate + uniform fail, never throws).
+- **`AiToolDataInitializer`** — seeds **patient-facing** HTTP tools: `list_specialties` (no-payload GET) +
+  `find_available_doctors` (GET, specialtyId+date → doctors with slots) + **`book_appointment`** (POST
+  customer-portal/appointments, **confirm_required**: sirf CONFIRM ke baad chale).
+- **`ToolExecutor`** — **gate**: tool DB se load → required inputs check → **confirm-guard** (write tool
+  `confirm_required` → sirf `__confirmed=true` ke saath chale) → type pe branch (HTTP/CODE) → `ToolResult`.
+  Engine yahin se hi tool chalata (validate + uniform fail, never throws).
 - **`HttpToolExecutor`** — HTTP tool ko **seedha us row se** chalata: `{{placeholder}}` inputs se bhar ke
   query/body/endpoint banata, `CoreApiClient` se call, `output_schema.resultPath` se useful data nikaalta.
   **Koi URL/mapping hardcode nahi** — naya HTTP tool = bas ek DB row.
@@ -239,6 +241,7 @@ AssistantController.tool({name, params})
 | 4 | RUN_ID + audit (`observe/*`, MDC) | Flow-engine §6 |
 | 5 | tool registry (`ai_tool`) + ToolExecutor gate + **config-driven HTTP tool** (URL/mapping DB me, `{{placeholder}}`) + `CoreApiClient` boundary + patient tools (`list_specialties`, `find_available_doctors`) + `/tool` | Flow-engine §5 |
 | 6 | **flow engine**: `ai_flow` (DB JSON) + `AiFlowEngine` (ASK/TOOL/SAY) + multi-turn pause/resume (run slots/step) + `Placeholders` util | Flow-engine §6 |
-| 7a | **SUGGEST** step: `OptionSuggester` (LLM picks specialty from real list, grounded) + confirm + **name→id behind the scenes** (user id nahi deta); tool output → plain Java (slot round-trip) | Flow-engine §4 |
+| 7a | **SUGGEST** step: `OptionSuggester` (LLM picks specialty from real list, grounded) + confirm + **name→id behind the scenes**; tool output → plain Java | Flow-engine §4 |
+| 7b | **CHOOSE** (doctor + slot select by number/name) + **CONFIRM** gate + **`book_appointment`** write tool (`confirm_required` guard); full booking flow end-to-end | Flow-engine §3 |
 
-**Next:** Step-7b — `book_appointment` write tool + **CONFIRM gate** (write-before-confirm), doctor/slot **choice** present.
+**Next:** Step-8 — Admin CRUD APIs (intent/tool/flow create/update/enable) so the UI (Step-9) can manage config.

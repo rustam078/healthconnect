@@ -42,4 +42,7 @@ public class AiTool extends BaseEntity {
 
     @Column(name = "enabled", nullable = false)
     private boolean enabled = true;
+
+    @Column(name = "confirm_required", nullable = false)
+    private boolean confirmRequired = false;   // write tools: only run after the user has confirmed
 }

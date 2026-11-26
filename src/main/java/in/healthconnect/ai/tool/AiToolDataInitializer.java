@@ -24,6 +24,7 @@ public class AiToolDataInitializer implements CommandLineRunner {
         }
         seedListSpecialties();
         seedFindAvailableDoctors();
+        seedBookAppointment();
         log.info("Seeded {} AI tools.", toolRepository.count());
     }
 
@@ -52,6 +53,23 @@ public class AiToolDataInitializer implements CommandLineRunner {
         tool.setInputSchema("{\"required\":[\"specialtyId\",\"date\"],"
                 + "\"query\":{\"specialtyId\":\"{{specialtyId}}\",\"date\":\"{{date}}\"}}");
         tool.setOutputSchema("{\"resultPath\":\"data\"}");
+        tool.setEnabled(true);
+        toolRepository.save(tool);
+    }
+
+    // WRITE tool: book an appointment. confirm_required = runs only after the flow's CONFIRM step.
+    private void seedBookAppointment() {
+        AiTool tool = new AiTool();
+        tool.setName("book_appointment");
+        tool.setDescription("Book an appointment (after confirmation)");
+        tool.setHandlerType("HTTP");
+        tool.setEndpoint("/api/v1/customer-portal/appointments");
+        tool.setHttpMethod("POST");
+        tool.setInputSchema("{\"required\":[\"doctorId\",\"date\",\"startTime\",\"reason\"],"
+                + "\"body\":{\"doctorId\":\"{{doctorId}}\",\"date\":\"{{date}}\","
+                + "\"startTime\":\"{{startTime}}\",\"reason\":\"{{reason}}\"}}");
+        tool.setOutputSchema("{\"resultPath\":\"data\"}");
+        tool.setConfirmRequired(true);
         tool.setEnabled(true);
         toolRepository.save(tool);
     }

@@ -35,7 +35,16 @@ public class AiFlowDataInitializer implements CommandLineRunner {
                     { "type": "ASK", "slot": "date", "question": "Kis din? (YYYY-MM-DD)" },
                     { "type": "TOOL", "tool": "find_available_doctors",
                       "inputs": { "specialtyId": "{{specialtyId}}", "date": "{{date}}" }, "saveAs": "doctors" },
-                    { "type": "SAY", "message": "Available doctors mil gaye (doctors slot me). Doctor select + booking agle step me." }
+                    { "type": "CHOOSE", "slot": "doctorId", "from": "doctors", "labelKey": "name", "valueKey": "doctorId",
+                      "labelInto": "doctorName", "pickInto": "pickedDoctor", "question": "Kaunsa doctor? (number ya naam):" },
+                    { "type": "CHOOSE", "slot": "startTime", "from": "pickedDoctor.slots",
+                      "question": "Kaunsa time slot? (number ya time):" },
+                    { "type": "CONFIRM",
+                      "summary": "Confirm karein: Dr. {{doctorName}}, {{date}} {{startTime}}, reason: {{symptom}}. Book karu? (haan/nahi)" },
+                    { "type": "TOOL", "tool": "book_appointment",
+                      "inputs": { "doctorId": "{{doctorId}}", "date": "{{date}}", "startTime": "{{startTime}}",
+                                  "reason": "{{symptom}}", "__confirmed": "{{__confirmed}}" }, "saveAs": "booking" },
+                    { "type": "SAY", "message": "Appointment book ho gaya! Dr. {{doctorName}}, {{date}} {{startTime}}." }
                   ]
                 }
                 """);
