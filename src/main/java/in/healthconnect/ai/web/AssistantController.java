@@ -52,7 +52,8 @@ public class AssistantController {
     @PostMapping("/handle")
     public ResponseEntity<ApiResponse<Map<String, String>>> handle(@RequestBody Map<String, String> body) {
         HandledResult result = orchestrator.handle(body.getOrDefault("question", ""));
-        Map<String, String> data = Map.of("intent", result.intent(), "reply", result.reply());
+        Map<String, String> data = Map.of("runId", String.valueOf(result.runId()),
+                "intent", result.intent(), "reply", result.reply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 }

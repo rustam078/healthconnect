@@ -1,0 +1,26 @@
+package in.healthconnect.ai.observe;
+
+import in.healthconnect.entity.BaseEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
+
+// One assistant turn = one row. Its id is the RUN_ID that ties every step + log line of this turn
+// together, so a whole conversation turn can be traced by that single id.
+@Entity
+@Table(name = "ai_flow_run")
+@Getter
+@Setter
+public class AiFlowRun extends BaseEntity {
+
+    @Column(name = "question", length = 1000)
+    private String question;        // what the user asked
+
+    @Column(name = "intent_name", length = 50)
+    private String intentName;      // which intent we ended up on
+
+    @Column(name = "status", nullable = false, length = 20)
+    private String status;          // STARTED, COMPLETED, FAILED
+}
