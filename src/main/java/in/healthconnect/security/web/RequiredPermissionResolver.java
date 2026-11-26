@@ -63,7 +63,11 @@ public class RequiredPermissionResolver {
             // patient/doctor they belong to, not only admins; the resource guard scopes them.
             new Override("GET", "/api/v1/patients/*/details", AUTHENTICATED),
             new Override("GET", "/api/v1/reports/appointments/*/tests", AUTHENTICATED),
-            new Override("GET", "/api/v1/reports/*/file", AUTHENTICATED));
+            new Override("GET", "/api/v1/reports/*/file", AUTHENTICATED),
+            // The patient-facing AI assistant: any logged-in user may reach it; per-tool and
+            // per-row checks happen inside the module. (URL is /assistant, not /ai, because the
+            // 'ai' segment belongs to the admin Widget Engine.)
+            new Override("GET", "/api/v1/assistant/**", AUTHENTICATED));
 
     public Optional<String> requiredAuthority(String method, String path) {
         String cleanPath = stripQuery(path);
