@@ -4,6 +4,7 @@ import in.healthconnect.ai.intent.IntentClassifier;
 import in.healthconnect.ai.intent.IntentResult;
 import in.healthconnect.ai.model.AssistantChatService;
 import in.healthconnect.ai.orchestration.AiOrchestrator;
+import in.healthconnect.ai.orchestration.HandleRequest;
 import in.healthconnect.ai.orchestration.HandledResult;
 import in.healthconnect.ai.tool.ToolCallRequest;
 import in.healthconnect.ai.tool.ToolExecutor;
@@ -52,13 +53,14 @@ public class AssistantController {
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 
-    // POST /api/v1/assistant/handle  body: { "question": "..." }
-    // Phase 2 step-2: classify -> route to that intent's branch -> return intent + reply.
+    // POST /api/v1/assistant/handle  body: { "question": "...", "runId": 12 (optional, to continue a flow) }
+    // classify -> run the intent's flow (or route). status AWAITING = send the reply + the same runId back.
     @PostMapping("/handle")
-    public ResponseEntity<ApiResponse<Map<String, String>>> handle(@RequestBody Map<String, String> body) {
-        HandledResult result = orchestrator.handle(body.getOrDefault("question", ""));
+    public ResponseEntity<ApiResponse<Map<String, String>>> handle(@RequestBody HandleRequest request) {
+        String question = request.question() == null ? "" : request.question();
+        HandledResult result = orchestrator.handle(question, request.runId());
         Map<String, String> data = Map.of("runId", String.valueOf(result.runId()),
-                "intent", result.intent(), "reply", result.reply());
+                "intent", result.intent(), "status", result.status(), "reply", result.reply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 

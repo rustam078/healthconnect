@@ -22,5 +22,16 @@ public class AiFlowRun extends BaseEntity {
     private String intentName;      // which intent we ended up on
 
     @Column(name = "status", nullable = false, length = 20)
-    private String status;          // STARTED, COMPLETED, FAILED
+    private String status;          // STARTED, AWAITING, COMPLETED, FAILED
+
+    // --- flow state (only used when the run is driving a flow) ---
+
+    @Column(name = "slots_json", columnDefinition = "TEXT")
+    private String slotsJson;       // the slots filled so far, as JSON (resume reads/writes this)
+
+    @Column(name = "current_step", nullable = false)
+    private int currentStep = 0;    // which step index the flow is on
+
+    @Column(name = "awaiting_slot", length = 50)
+    private String awaitingSlot;    // if AWAITING, the slot whose answer we are waiting for
 }

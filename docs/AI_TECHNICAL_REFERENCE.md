@@ -26,7 +26,9 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 | `observe` | RUN_ID + audit trail (run/step tables) | ✅ |
 | `tool` | tool registry (DB) + ToolExecutor gate + code handlers | ✅ |
 | `adapter` | core module se baat karne ki ek jagah (HTTP boundary) | ✅ |
-| `flow` | aage banega (Step-6) | ⏳ |
+| `flow` | flow definition (DB) + generic engine (ASK/TOOL/SAY, multi-turn) | ✅ |
+| `support` | chhote shared utils (Placeholders) | ✅ |
+| `access(port)` | aage (jab zaroorat) | ⏳ |
 
 ---
 
@@ -62,6 +64,8 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 | **Gate / pipeline** | `ToolExecutor` | har tool call ek hi raaste se: find → validate → run → result |
 | **Strategy (interface + beans)** | `ToolHandler` + `FindDoctorsHandler` | har tool ka apna handler, ek contract |
 | **Anti-corruption / HTTP boundary** | `CoreApiClient` | AI core ko sirf REST API se chhue; **zero code dependency** (MCP-ready) |
+| **State machine / flow engine** | `AiFlowEngine` | intent ka flow (DB JSON) step-by-step chalao |
+| **Multi-turn / pause-resume** | run `slots_json`+`current_step`+`awaiting_slot` | ASK pe ruko, user ke reply pe aage |
 
 ---
 
@@ -98,9 +102,26 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
   `default` (GENERAL ya branch-rahit naya intent) → plain LLM chat. Routing prove karta.
 
 ### orchestration
-- **`AiOrchestrator`** — ek turn ka **coordinator**: RUN_ID open → classify → route → har step audit →
-  run close; MDC me RUN_ID (logs ke liye); exception pe `failRun`. Aage yahi **flow-engine** banega.
-- **`HandledResult`** — record: `runId` + `intent` + `reply` (API response ka data).
+- **`AiOrchestrator`** — ek turn ka **coordinator**: agar `runId` ek paused flow ka hai → **resume**;
+  warna RUN_ID open → classify → intent ka **flow ho to engine.start**, warna router → audit; MDC me RUN_ID.
+- **`HandleRequest`** — turn ka input: `question` + optional `runId` (paused flow continue karne ko).
+- **`HandledResult`** — record: `runId` + `intent` + **`status`** (AWAITING/COMPLETED) + `reply`.
+
+### flow (engine)
+- **`AiFlow`** — `ai_flow` table: intent → `definition_json` (steps). Flow **DB me** (code me nahi).
+- **`AiFlowRepository`** — intent ka enabled flow.
+- **`AiFlowDataInitializer`** — BOOK_APPOINTMENT ka starter flow seed (ASK specialtyId → ASK date → TOOL
+  find_available_doctors → SAY). Read-only abhi.
+- **`FlowStep`** — ek step (record): `ASK` (user se slot), `TOOL` (tool chalao, saveAs), `SAY` (reply text).
+- **`FlowResult`** — record: runId + intent + status (AWAITING/COMPLETED) + reply + data(slots).
+- **`FlowRunStore`** — run ka state (slots/step/status) read/write + flow JSON → steps parse. Engine ko
+  JDBC/JSON plumbing se door rakhta.
+- **`AiFlowEngine`** — **generic engine**: steps walk karo — ASK pe **pause** (slot ka answer maango),
+  TOOL pe **ToolExecutor** se chalao (output slot me), SAY pe reply set. State run pe, isliye flow
+  **kai turn** chal sakta (ASK pe ruko → user reply → resume). Read-only abhi (SUGGEST/CONFIRM/write Step-7).
+
+### support
+- **`Placeholders`** — `{{name}}` ko values se bharne wali ek shared util (HTTP tool + flow engine dono use karte).
 
 ### observe (RUN_ID + audit)
 - **`AiFlowRun`** — `ai_flow_run`: ek turn = ek row. **id = RUN_ID** (poore turn ka dhaaga). question,
@@ -142,14 +163,17 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 ## 5. Current request flow — `POST /api/v1/assistant/handle`
 
 ```
-AssistantController.handle(question)
-   → AiOrchestrator.handle(question)
-        startRun(question) → RUN_ID ; MDC[aiRunId]=RUN_ID
-        IntentClassifier.classify  → ModelGateway.chatClient → LLM → intent name   (audit: step CLASSIFY)
-        IntentRouter.route(intent) → placeholder, ya GENERAL → AssistantChatService.ask → LLM  (audit: step ROUTE)
-        completeRun(RUN_ID, intent) ; MDC clear
-   → response { runId, intent, reply }
+AssistantController.handle({question, runId?})
+   → AiOrchestrator.handle(question, runId)
+        runId ek paused flow ka? → AiFlowEngine.resume(runId, question)   (user ka answer slot me, aage chalo)
+        warna: startRun → RUN_ID ; classify intent
+                 intent ka flow hai? → AiFlowEngine.start(RUN_ID, intent)
+                     steps: ASK → pause (status AWAITING, question wapas) ; TOOL → ToolExecutor ; SAY → reply
+                 warna → IntentRouter.route (placeholder/chat)
+   → response { runId, intent, status, reply }
 ```
+**Multi-turn:** ASK pe engine **ruk** jaata (`status=AWAITING`, run me slots+step save). Client wahi `runId`
+agle message me wapas bhejta → `resume` slot bhar ke **aage** badhta. Ek flow = ek RUN_ID, kai turn.
 Trace: `ai_flow_step WHERE run_id = <RUN_ID>` → us turn ke saare steps (input/output) ek saath.
 
 ### Tool test flow — `POST /api/v1/assistant/tool` (Step-5)
@@ -184,6 +208,8 @@ AssistantController.tool({name, params})
 | `ai_flow_run` | ek turn = ek row; id = RUN_ID |
 | `ai_flow_step` | per-step audit (run_id se juda) |
 | `ai_tool` | tool registry (name, base_url, endpoint, method, schema) — poori HTTP definition DB me |
+| `ai_flow` | intent → flow steps (JSON) — definition DB me |
+| `ai_flow_run` (+cols) | ab flow-state bhi: slots_json, current_step, awaiting_slot (multi-turn) |
 
 ---
 
@@ -209,6 +235,7 @@ AssistantController.tool({name, params})
 | 2b | `IntentRouter` + `AiOrchestrator` (branch + `/handle`) | Flow-engine §9 |
 | 3 | intent DB (`ai_intent` + seeder), enum hata | Flow-engine §2 |
 | 4 | RUN_ID + audit (`observe/*`, MDC) | Flow-engine §6 |
-| 5 | tool registry (`ai_tool`) + ToolExecutor gate + **config-driven HTTP tool** (`find_doctors`, URL/mapping DB me, `{{placeholder}}`) + `CoreApiClient` boundary + `/tool` | Flow-engine §5 |
+| 5 | tool registry (`ai_tool`) + ToolExecutor gate + **config-driven HTTP tool** (URL/mapping DB me, `{{placeholder}}`) + `CoreApiClient` boundary + patient tools (`list_specialties`, `find_available_doctors`) + `/tool` | Flow-engine §5 |
+| 6 | **flow engine**: `ai_flow` (DB JSON) + `AiFlowEngine` (ASK/TOOL/SAY) + multi-turn pause/resume (run slots/step) + `Placeholders` util | Flow-engine §6 |
 
-**Next:** Step-6 — flow definition (JSON) + generic engine (SlotFiller) that calls tools via ToolExecutor.
+**Next:** Step-7 — slot sources (LLM_SUGGEST specialty + confirm, SESSION), `book_appointment` write tool + **CONFIRM gate**, present choices.
