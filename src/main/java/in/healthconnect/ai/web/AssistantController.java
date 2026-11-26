@@ -5,6 +5,9 @@ import in.healthconnect.ai.intent.IntentResult;
 import in.healthconnect.ai.model.AssistantChatService;
 import in.healthconnect.ai.orchestration.AiOrchestrator;
 import in.healthconnect.ai.orchestration.HandledResult;
+import in.healthconnect.ai.tool.ToolCallRequest;
+import in.healthconnect.ai.tool.ToolExecutor;
+import in.healthconnect.ai.tool.ToolResult;
 import in.healthconnect.wrapper.ApiResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,12 +26,14 @@ public class AssistantController {
     private final AssistantChatService chat;
     private final IntentClassifier intentClassifier;
     private final AiOrchestrator orchestrator;
+    private final ToolExecutor toolExecutor;
 
     public AssistantController(AssistantChatService chat, IntentClassifier intentClassifier,
-                              AiOrchestrator orchestrator) {
+                              AiOrchestrator orchestrator, ToolExecutor toolExecutor) {
         this.chat = chat;
         this.intentClassifier = intentClassifier;
         this.orchestrator = orchestrator;
+        this.toolExecutor = toolExecutor;
     }
 
     // POST /api/v1/assistant/ask  body: { "question": "your question" }
@@ -55,5 +60,13 @@ public class AssistantController {
         Map<String, String> data = Map.of("runId", String.valueOf(result.runId()),
                 "intent", result.intent(), "reply", result.reply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
+    }
+
+    // POST /api/v1/assistant/tool  body: { "name": "find_doctors", "params": { "specialty": "Cardiology" } }
+    // Step-5: run one tool through the ToolExecutor gate (to test tools before the flow engine uses them).
+    @PostMapping("/tool")
+    public ResponseEntity<ApiResponse<ToolResult>> tool(@RequestBody ToolCallRequest request) {
+        ToolResult result = toolExecutor.execute(request.name(), request.params());
+        return ResponseEntity.ok(ApiResponse.success(result, result.ok() ? "ok" : result.message()));
     }
 }

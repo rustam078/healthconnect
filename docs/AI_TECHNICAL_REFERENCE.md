@@ -24,7 +24,9 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 | `intent` | intent catalog (DB) + classify + route | ✅ |
 | `orchestration` | ek turn ka coordinator (aage flow-engine) | ✅ |
 | `observe` | RUN_ID + audit trail (run/step tables) | ✅ |
-| `tool`, `flow`, `access(port/adapter)` | aage banenge (Step-5+) | ⏳ |
+| `tool` | tool registry (DB) + ToolExecutor gate + code handlers | ✅ |
+| `adapter` | core module se baat karne ki ek jagah (HTTP boundary) | ✅ |
+| `flow` | aage banega (Step-6) | ⏳ |
 
 ---
 
@@ -56,6 +58,10 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 | **Externalized prompt (Text Block)** | `AiPrompts` + `{placeholder}` | prompt = data, logic se alag |
 | **Audit log (run + step)** | `observe/*` | correlation-id (RUN_ID) se poora turn trace |
 | **Graceful degradation (best-effort)** | `AiRunRecorder`, `AssistantChatService` | audit/LLM fail ho to bhi user reply na toote |
+| **Registry (name → handler)** | `ToolRegistry` | Spring saare `ToolHandler` beans inject; naam se dhoondo |
+| **Gate / pipeline** | `ToolExecutor` | har tool call ek hi raaste se: find → validate → run → result |
+| **Strategy (interface + beans)** | `ToolHandler` + `FindDoctorsHandler` | har tool ka apna handler, ek contract |
+| **Anti-corruption / HTTP boundary** | `CoreApiClient` | AI core ko sirf REST API se chhue; **zero code dependency** (MCP-ready) |
 
 ---
 
@@ -107,6 +113,30 @@ Package-by-feature: har layer ka apna folder. Abhi jo hai:
 - **`AiFlowRunRepository` / `AiFlowStepRepository`** — run/step persist + `findByRunIdOrderByStepNoAsc`
   (ek turn ka poora trace padhne ke liye).
 
+### tool (registry + gate) — config-driven
+- **`AiTool`** — `ai_tool` table: name, description, handler_type (**HTTP**/CODE), **base_url, endpoint,
+  http_method**, input_schema, output_schema (JSON). **Poori tool-definition DB me** — URL/mapping code
+  me nahi. input_schema me `{required, query, body}` + `{{input}}` placeholders; output_schema me `resultPath`.
+- **`AiToolRepository`** — enabled tool by name (`findByNameAndEnabledTrue`).
+- **`AiToolDataInitializer`** — seeds **patient-facing** HTTP tools (patient token forward hota, isliye
+  customer-portal endpoints, admin wale nahi): `list_specialties` (GET /api/v1/specialties, no-payload) +
+  `find_available_doctors` (GET /api/v1/customer-portal/available-doctors?specialtyId&date).
+- **`ToolExecutor`** — **gate**: tool DB se load → required inputs check → **type pe branch** (HTTP →
+  HttpToolExecutor, CODE → registry handler) → `ToolResult`. Engine yahin se hi tool chalata (validate + uniform fail, never throws).
+- **`HttpToolExecutor`** — HTTP tool ko **seedha us row se** chalata: `{{placeholder}}` inputs se bhar ke
+  query/body/endpoint banata, `CoreApiClient` se call, `output_schema.resultPath` se useful data nikaalta.
+  **Koi URL/mapping hardcode nahi** — naya HTTP tool = bas ek DB row.
+- **`ToolHandler` / `ToolRegistry`** — CODE tools ke liye (jab simple HTTP kaafi na ho): interface +
+  naam se handler. Abhi koi CODE tool nahi (find_doctors HTTP hai).
+- **`ToolResult`** — record: `ok` + `output` + `message`.
+- **`ToolCallRequest`** — test endpoint ka body: `name` + `params`.
+
+### adapter (core boundary)
+- **`CoreApiClient`** — AI module ka core app se baat karne ka **ek hi darwaza**: core ki REST API ko
+  **HTTP** se call karta (`RestClient`), caller ka **auth token forward** karta (core apni security lagata).
+  **Rule:** koi AI code core service ko seedha call nahi karta — sab yahin se. Aage iski jagah **MCP
+  client** aa sakta, tool badle bina. Base URL: `app.ai.core-base-url` (default `http://localhost:8080`).
+
 ---
 
 ## 5. Current request flow — `POST /api/v1/assistant/handle`
@@ -122,6 +152,27 @@ AssistantController.handle(question)
 ```
 Trace: `ai_flow_step WHERE run_id = <RUN_ID>` → us turn ke saare steps (input/output) ek saath.
 
+### Tool test flow — `POST /api/v1/assistant/tool` (Step-5)
+```
+AssistantController.tool({name, params})
+   → ToolExecutor.execute(name, params)
+        AiToolRepository.findByNameAndEnabledTrue   (tool DB me hai + enabled?)
+        firstMissingRequired(input_schema, params)  (required inputs aaye?)
+        ToolRegistry.find(name) → ToolHandler
+        runByType(tool, inputs):
+          HTTP → HttpToolExecutor.run(tool, inputs)   (row se {{}} bhar ke query/body/endpoint banao)
+                   → CoreApiClient.exchange(method, baseUrl, endpoint, query, body) → HTTP → core
+                   → output_schema.resultPath se useful data
+          CODE → ToolRegistry.find(name).execute(inputs)   (jab logic chahiye)
+   → ToolResult { ok, output, message }
+```
+> **Config-driven:** tool ka URL/method/mapping **DB row** me (code me nahi). `/tool` sirf **naam** deta,
+> executor baaki DB se padhta. Naya HTTP tool = **ek DB row** (code nahi).
+> **Decoupling:** AI code core service ko kabhi seedha nahi chhoota. Sab `CoreApiClient` (HTTP) se. AI
+> module ka core pe **zero compile dependency** — kal alag ho sake / MCP ban sake (ility-ai ka simple version).
+> Abhi tool call ka DB-audit nahi (standalone test). Jab **flow engine (Step-6)** tool ko ek run ke
+> andar chalayega, tab har tool ek `ai_flow_step` ban ke RUN_ID se jud jayega. Authz bhi tab (user-data tools).
+
 ---
 
 ## 6. DB tables (ab tak)
@@ -132,6 +183,7 @@ Trace: `ai_flow_step WHERE run_id = <RUN_ID>` → us turn ke saare steps (input/
 | `ai_intent` | intent catalog (classifier prompt isi se) |
 | `ai_flow_run` | ek turn = ek row; id = RUN_ID |
 | `ai_flow_step` | per-step audit (run_id se juda) |
+| `ai_tool` | tool registry (name, base_url, endpoint, method, schema) — poori HTTP definition DB me |
 
 ---
 
@@ -157,5 +209,6 @@ Trace: `ai_flow_step WHERE run_id = <RUN_ID>` → us turn ke saare steps (input/
 | 2b | `IntentRouter` + `AiOrchestrator` (branch + `/handle`) | Flow-engine §9 |
 | 3 | intent DB (`ai_intent` + seeder), enum hata | Flow-engine §2 |
 | 4 | RUN_ID + audit (`observe/*`, MDC) | Flow-engine §6 |
+| 5 | tool registry (`ai_tool`) + ToolExecutor gate + **config-driven HTTP tool** (`find_doctors`, URL/mapping DB me, `{{placeholder}}`) + `CoreApiClient` boundary + `/tool` | Flow-engine §5 |
 
-**Next:** Step-5 — `ai_tool` registry + ToolExecutor gate + pehla read-tool.
+**Next:** Step-6 — flow definition (JSON) + generic engine (SlotFiller) that calls tools via ToolExecutor.
