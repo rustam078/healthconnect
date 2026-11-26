@@ -10,18 +10,18 @@ import org.springframework.stereotype.Service;
 @Service
 public class ModelGateway {
 
-    private final AiModelRepository models;
+    private final AiModelRepository modelRepository;
 
     private volatile ChatClient cachedClient;
     private volatile String cachedSignature;
 
-    public ModelGateway(AiModelRepository models) {
-        this.models = models;
+    public ModelGateway(AiModelRepository modelRepository) {
+        this.modelRepository = modelRepository;
     }
 
     // The ChatClient for the currently enabled model, or null if none is configured.
     public ChatClient chatClient() {
-        AiModel model = models.findFirstByEnabledTrueAndDeletedFalseOrderByIdAsc().orElse(null);
+        AiModel model = modelRepository.findFirstByEnabledTrueAndDeletedFalseOrderByIdAsc().orElse(null);
         if (model == null) {
             return null;
         }
