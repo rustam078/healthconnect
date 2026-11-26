@@ -67,7 +67,8 @@ public class RequiredPermissionResolver {
             // The patient-facing AI assistant: any logged-in user may reach it; per-tool and
             // per-row checks happen inside the module. (URL is /assistant, not /ai, because the
             // 'ai' segment belongs to the admin Widget Engine.)
-            new Override("GET", "/api/v1/assistant/**", AUTHENTICATED));
+            new Override("GET", "/api/v1/assistant/**", AUTHENTICATED),
+            new Override("POST", "/api/v1/assistant/**", AUTHENTICATED));
 
     public Optional<String> requiredAuthority(String method, String path) {
         String cleanPath = stripQuery(path);
