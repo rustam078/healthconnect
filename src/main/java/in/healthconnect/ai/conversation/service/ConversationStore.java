@@ -1,0 +1,71 @@
+package in.healthconnect.ai.conversation.service;
+import in.healthconnect.ai.conversation.entity.MessageRole;
+import in.healthconnect.ai.conversation.entity.AiConversationMessage;
+import in.healthconnect.ai.conversation.dto.TokenUsage;
+import in.healthconnect.ai.conversation.entity.AiConversation;
+import in.healthconnect.ai.conversation.repository.AiConversationMessageRepository;
+import in.healthconnect.ai.conversation.repository.AiConversationRepository;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.UUID;
+
+// Reads/writes the conversation transcript. The engine opens (or resumes) a session, appends each turn,
+// and can read the history back. Token counts ride along on assistant turns for cost measurement.
+@Service
+@RequiredArgsConstructor
+public class ConversationStore {
+
+    private final AiConversationRepository conversations;
+    private final AiConversationMessageRepository messages;
+
+    // Resume the session's conversation, or start a fresh ACTIVE one (generating an id if none was sent).
+    public AiConversation openOrStart(String sessionId, String userRef) {
+        if (sessionId != null && !sessionId.isBlank()) {
+            return conversations.findBySessionId(sessionId)
+                    .orElseGet(() -> create(sessionId, userRef));
+        }
+        return create(UUID.randomUUID().toString(), userRef);
+    }
+
+    public AiConversationMessage addUser(Integer conversationId, String content) {
+        return messages.save(base(conversationId, MessageRole.USER, content).build());
+    }
+
+    public AiConversationMessage addTool(Integer conversationId, String toolName, String content) {
+        return messages.save(base(conversationId, MessageRole.TOOL, content).toolName(toolName).build());
+    }
+
+    public AiConversationMessage addAssistant(Integer conversationId, String content, TokenUsage usage) {
+        return messages.save(base(conversationId, MessageRole.ASSISTANT, content)
+                .promptTokens(usage.prompt()).completionTokens(usage.completion()).totalTokens(usage.total())
+                .build());
+    }
+
+    public List<AiConversationMessage> history(Integer conversationId) {
+        return messages.findByConversationIdOrderByIdAsc(conversationId);
+    }
+
+    // Mark a conversation ACTIVE/COMPLETED/FAILED and (optionally) record the detected intent.
+    public void setStatus(Integer conversationId, String status, String intent) {
+        conversations.findById(conversationId).ifPresent(c -> {
+            c.setStatus(status);
+            if (intent != null) {
+                c.setIntent(intent);
+            }
+            conversations.save(c);
+        });
+    }
+
+    private AiConversation create(String sessionId, String userRef) {
+        return conversations.save(AiConversation.builder()
+                .sessionId(sessionId).userRef(userRef).status("ACTIVE").build());
+    }
+
+    private AiConversationMessage.AiConversationMessageBuilder base(Integer conversationId, MessageRole role,
+                                                                    String content) {
+        return AiConversationMessage.builder().conversationId(conversationId).role(role).content(content);
+    }
+}

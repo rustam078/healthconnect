@@ -1,6 +1,6 @@
 package in.healthconnect.ai.support;
 
-import in.healthconnect.ai.model.ModelGateway;
+import in.healthconnect.ai.engine.gateway.ModelGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
