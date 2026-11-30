@@ -1,6 +1,6 @@
 package in.healthconnect.ai.orchestration;
 
-// One assistant turn's input: the user's message, and (optional) the runId to continue a paused flow.
-// On a fresh conversation runId is null; to continue an AWAITING flow the client sends back its runId.
-public record HandleRequest(String question, Integer runId) {
+// One assistant turn's input: just the user's message. The conversation it belongs to comes from the
+// X-Ai-Session-Id header (one row per session), so the client no longer tracks a runId.
+public record HandleRequest(String question) {
 }

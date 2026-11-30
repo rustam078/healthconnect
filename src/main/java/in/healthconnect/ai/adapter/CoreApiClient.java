@@ -10,8 +10,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.JsonNode;
 
-import java.util.Map;
-
 // The ONE place the AI module talks to the core app - over its HTTP REST API, never by calling core
 // services directly. The method/URL/query/body all come from the tool's DB row (nothing hardcoded).
 // This keeps the AI module decoupled; later this client can be swapped for an MCP client. The
@@ -28,13 +26,18 @@ public class CoreApiClient {
     }
 
     // Make one HTTP call described entirely by the caller (from the tool definition) and return JSON.
-    public JsonNode exchange(String method, String baseUrl, String path, Map<String, String> query, Object body) {
+    // pathWithQuery already has its {name} placeholders filled (query string included).
+    public JsonNode exchange(String method, String baseUrl, String pathWithQuery, Object body) {
         RestClient client = clientFor(baseUrl);
         RestClient.RequestBodySpec spec = client
                 .method(HttpMethod.valueOf(method.toUpperCase()))
                 .uri(uriBuilder -> {
-                    uriBuilder.path(path);
-                    query.forEach(uriBuilder::queryParam);
+                    int q = pathWithQuery.indexOf('?');
+                    if (q >= 0) {
+                        uriBuilder.path(pathWithQuery.substring(0, q)).query(pathWithQuery.substring(q + 1));
+                    } else {
+                        uriBuilder.path(pathWithQuery);
+                    }
                     return uriBuilder.build();
                 })
                 .headers(this::forwardAuth);
@@ -60,6 +63,11 @@ public class CoreApiClient {
     }
 
     private String currentAuthHeader() {
+        // A test override (patient token) wins over the current request's token, if set.
+        String override = TokenOverride.get();
+        if (override != null && !override.isBlank()) {
+            return "Bearer " + override.replaceFirst("(?i)^Bearer\\s+", "");
+        }
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
             return attributes.getRequest().getHeader(HttpHeaders.AUTHORIZATION);
         }

@@ -8,28 +8,27 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 
-// The gate every tool call goes through: find the tool (DB) -> check required inputs (schema) ->
-// find its handler -> run it -> return a result. The engine never calls a handler directly; it goes
-// through here so inputs are validated and failures are handled the same way everywhere.
+// The gate every tool call goes through: find the tool (DB) -> check required inputs (JSON Schema) ->
+// confirm-guard (write tools) -> run by type (API or SQL) -> return a result. The engine always comes
+// through here, so inputs are validated and failures are handled the same way everywhere (never throws).
 @Service
 public class ToolExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(ToolExecutor.class);
 
     private final AiToolRepository toolRepository;
-    private final ToolRegistry registry;
     private final HttpToolExecutor httpToolExecutor;
+    private final SqlToolExecutor sqlToolExecutor;
     private final ObjectMapper objectMapper;
 
-    public ToolExecutor(AiToolRepository toolRepository, ToolRegistry registry,
-                        HttpToolExecutor httpToolExecutor, ObjectMapper objectMapper) {
+    public ToolExecutor(AiToolRepository toolRepository, HttpToolExecutor httpToolExecutor,
+                        SqlToolExecutor sqlToolExecutor, ObjectMapper objectMapper) {
         this.toolRepository = toolRepository;
-        this.registry = registry;
         this.httpToolExecutor = httpToolExecutor;
+        this.sqlToolExecutor = sqlToolExecutor;
         this.objectMapper = objectMapper;
     }
 
-    // Run a tool by name with the given inputs, through the full gate.
     public ToolResult execute(String toolName, Map<String, Object> params) {
         Map<String, Object> inputs = params == null ? Map.of() : params;
         log.info("[FLOW·ai][tool] run {} inputs={}", toolName, inputs);
@@ -41,26 +40,20 @@ public class ToolExecutor {
         if (missing != null) {
             return fail("missing required input: " + missing);
         }
-        // A write tool runs only once the user has confirmed (the flow sets __confirmed after CONFIRM).
         if (tool.isConfirmRequired() && !"true".equals(String.valueOf(inputs.get("__confirmed")))) {
             return fail("this tool needs confirmation first");
         }
         return runByType(tool, inputs);
     }
 
-    // HTTP tools run from their DB definition; CODE tools run a named Spring handler.
+    // SQL tools run a query; everything else is an API call.
     private ToolResult runByType(AiTool tool, Map<String, Object> inputs) {
-        if ("HTTP".equalsIgnoreCase(tool.getHandlerType())) {
-            return runSafely(tool.getName(), () -> httpToolExecutor.run(tool, inputs));
+        if ("SQL".equalsIgnoreCase(tool.getType())) {
+            return runSafely(tool.getName(), () -> sqlToolExecutor.run(tool, inputs));
         }
-        ToolHandler handler = registry.find(tool.getName());
-        if (handler == null) {
-            return fail("no handler registered for tool: " + tool.getName());
-        }
-        return runSafely(tool.getName(), () -> handler.execute(inputs));
+        return runSafely(tool.getName(), () -> httpToolExecutor.run(tool, inputs));
     }
 
-    // Run the work, turning its output (or any failure) into a ToolResult - never throws.
     private ToolResult runSafely(String toolName, java.util.function.Supplier<Object> work) {
         try {
             Object output = work.get();
@@ -72,7 +65,7 @@ public class ToolExecutor {
         }
     }
 
-    // Return the first required key (from the input schema) that is missing/blank, or null if all present.
+    // Return the first required key (from the input JSON Schema) that is missing/blank, or null if all present.
     private String firstMissingRequired(String schemaJson, Map<String, Object> inputs) {
         if (schemaJson == null || schemaJson.isBlank()) {
             return null;

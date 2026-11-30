@@ -26,7 +26,10 @@ public class RequiredPermissionResolver {
             "ai", AppModule.WIDGETS,
             "integration", AppModule.WIDGETS,
             "modules", AppModule.ROLES,
-            "boards", AppModule.DASHBOARD);
+            "boards", AppModule.DASHBOARD,
+            // AI assistant config (intents/tools/flows) is admin-only; reuse the SETTINGS module so
+            // existing admins already have it (no re-seed) while patient/doctor roles do not.
+            "ai-admin", AppModule.SETTINGS);
 
     // Endpoints where the HTTP method would map to the wrong action.
     private static final List<Override> OVERRIDES = List.of(

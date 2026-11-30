@@ -1,5 +1,6 @@
 package in.healthconnect.ai.model;
 
+import in.healthconnect.ai.prompt.AiPrompts;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +22,7 @@ public class AssistantChatService {
             return "No AI model is enabled. Add an enabled row to the ai_model table (name, base_url, model_name, api_key).";
         }
         try {
-            return client.prompt().user(question).call().content();
+            return client.prompt().system(AiPrompts.GENERAL_CHAT).user(question).call().content();
         } catch (Exception e) {
             // Bad key, unreachable endpoint, wrong model - don't crash, explain.
             return "AI model call failed (" + e.getMessage() + "). Check the ai_model row.";

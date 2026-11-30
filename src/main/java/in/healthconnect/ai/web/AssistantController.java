@@ -13,6 +13,7 @@ import in.healthconnect.wrapper.ApiResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,19 +49,25 @@ public class AssistantController {
     // Phase 2 step-1: detect-only. Returns the intent + the model's raw reply, no action taken.
     @PostMapping("/intent")
     public ResponseEntity<ApiResponse<Map<String, String>>> intent(@RequestBody Map<String, String> body) {
-        IntentResult result = intentClassifier.classify(body.getOrDefault("question", ""));
+        IntentResult result = intentClassifier.classify(null,body.getOrDefault("question", ""));
         Map<String, String> data = Map.of("intent", result.intent(), "raw", result.rawReply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 
-    // POST /api/v1/assistant/handle  body: { "question": "...", "runId": 12 (optional, to continue a flow) }
-    // classify -> run the intent's flow (or route). status AWAITING = send the reply + the same runId back.
+    // POST /api/v1/assistant/handle  body: { "question": "..." }  header: X-Ai-Session-Id: <conversation id>
+    // classify -> run the intent's flow (or route). One row per session; the client keeps the same
+    // X-Ai-Session-Id for the whole chat and starts a new one for a new chat.
     @PostMapping("/handle")
-    public ResponseEntity<ApiResponse<Map<String, String>>> handle(@RequestBody HandleRequest request) {
+    public ResponseEntity<ApiResponse<Map<String, String>>> handle(
+            @RequestBody HandleRequest request,
+            @RequestHeader(value = "X-Ai-Session-Id", required = false) String sessionId) {
         String question = request.question() == null ? "" : request.question();
-        HandledResult result = orchestrator.handle(question, request.runId());
-        Map<String, String> data = Map.of("runId", String.valueOf(result.runId()),
-                "intent", result.intent(), "status", result.status(), "reply", result.reply());
+        HandledResult result = orchestrator.handle(question, sessionId);
+        Map<String, String> data = Map.of(
+                "sessionId", sessionId == null ? "" : sessionId,
+                "intent", result.intent() == null ? "" : result.intent(),
+                "status", result.status() == null ? "" : result.status(),
+                "reply", result.reply() == null ? "" : result.reply());
         return ResponseEntity.ok(ApiResponse.success(data, "ok"));
     }
 

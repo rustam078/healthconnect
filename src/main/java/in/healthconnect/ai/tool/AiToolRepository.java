@@ -8,4 +8,7 @@ public interface AiToolRepository extends JpaRepository<AiTool, Integer> {
 
     // The enabled tool with this name (soft-deleted rows are auto-hidden by @SQLRestriction).
     Optional<AiTool> findByNameAndEnabledTrue(String name);
+
+    // Does a tool with this name exist (enabled or not)? Used to validate flow step references.
+    boolean existsByName(String name);
 }

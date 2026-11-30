@@ -1,5 +1,6 @@
 package in.healthconnect.ai.intent;
 
+import in.healthconnect.ai.observe.AiChatHistory;
 import in.healthconnect.ai.model.ModelGateway;
 import in.healthconnect.ai.prompt.AiPrompts;
 import org.slf4j.Logger;
@@ -20,14 +21,16 @@ public class IntentClassifier {
 
     private final ModelGateway modelGateway;
     private final AiIntentRepository intentRepository;
+    private final AiChatHistory  chatHistory;
 
-    public IntentClassifier(ModelGateway modelGateway, AiIntentRepository intentRepository) {
+    public IntentClassifier(ModelGateway modelGateway, AiIntentRepository intentRepository,AiChatHistory chatHistory) {
         this.modelGateway = modelGateway;
         this.intentRepository = intentRepository;
+        this.chatHistory = chatHistory;
     }
 
     // Detect the intent name of a question using the enabled intents from the DB.
-    public IntentResult classify(String question) {
+    public IntentResult classify(String chatlog, String question) {
         log.info("[FLOW·ai][intent] input question=\"{}\"", question);
         List<AiIntent> enabledIntents = intentRepository.findByEnabledTrueOrderByIdAsc();
         ChatClient chatClient = modelGateway.chatClient();
@@ -35,16 +38,19 @@ public class IntentClassifier {
             log.info("[FLOW·ai][intent] no model enabled -> {}", DEFAULT_INTENT);
             return new IntentResult(DEFAULT_INTENT, "no-model");
         }
-        String rawReply = askModel(chatClient, question, enabledIntents);
+
+        String rawReply = askModel(chatClient,chatlog, question, enabledIntents);
+
+
         String intentName = match(rawReply, enabledIntents);
         log.info("[FLOW·ai][intent] raw=\"{}\" -> intent={}", rawReply, intentName);
         return new IntentResult(intentName, rawReply);
     }
 
     // One LLM call: the classifier rules (system) + the user's message. Reply = a single key.
-    private String askModel(ChatClient chatClient, String question, List<AiIntent> enabledIntents) {
+    private String askModel(ChatClient chatClient,String chatlog, String question, List<AiIntent> enabledIntents) {
         try {
-            String reply = chatClient.prompt().system(systemPrompt(enabledIntents)).user(question).call().content();
+            String reply = chatClient.prompt().system(systemPrompt(enabledIntents)).messages(chatHistory.toAiContext(chatlog, 10)).user(question).call().content();
             return reply == null ? "" : reply;
         } catch (Exception e) {
             log.warn("[FLOW·ai][intent] model call failed: {}", e.getMessage());

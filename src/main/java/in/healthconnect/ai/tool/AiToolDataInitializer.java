@@ -7,8 +7,8 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
-// Seeds the starter tools the first time the app runs on an empty ai_tool table. For now just
-// find_doctors (read-only). Its handler is FindDoctorsHandler, matched by name.
+// Seeds the starter patient-facing tools the first time the app runs on an empty ai_tool table. All
+// API tools, with standard JSON Schema input and {name} url placeholders. A new tool is just a row.
 @Component
 @Order(3)
 @RequiredArgsConstructor
@@ -28,49 +28,74 @@ public class AiToolDataInitializer implements CommandLineRunner {
         log.info("Seeded {} AI tools.", toolRepository.count());
     }
 
-    // No-payload GET: list the specialties a patient can choose from (name -> specialtyId).
+    // GET with no inputs: list specialties (name -> id).
     private void seedListSpecialties() {
-        AiTool tool = new AiTool();
-        tool.setName("list_specialties");
-        tool.setDescription("List all specialties (patient can choose one)");
-        tool.setHandlerType("HTTP");
-        tool.setEndpoint("/api/v1/specialties");
-        tool.setHttpMethod("GET");
-        tool.setInputSchema("{\"required\":[],\"query\":{\"size\":\"100\"}}");
-        tool.setOutputSchema("{\"resultPath\":\"data.content\"}");
-        tool.setEnabled(true);
+        AiTool tool = api("list_specialties", "List all specialties",
+                "GET", "/api/v1/specialties?size=100", "data.content");
+        tool.setInputSchema("{\"type\":\"object\",\"properties\":{},\"required\":[]}");
+        // Output = the list (after result_path). Describes the item fields so a step can pick label/value.
+        tool.setOutputSchema("""
+                {"type":"array","items":{"type":"object","properties":{
+                  "id":{"type":"integer"},
+                  "name":{"type":"string"},
+                  "description":{"type":"string"}}}}""");
         toolRepository.save(tool);
     }
 
-    // Patient-facing: available doctors for a specialty + date (customer-portal endpoint).
+    // GET with query params in the url: available doctors for a specialty + date.
     private void seedFindAvailableDoctors() {
-        AiTool tool = new AiTool();
-        tool.setName("find_available_doctors");
-        tool.setDescription("Available doctors for a specialty on a date");
-        tool.setHandlerType("HTTP");
-        tool.setEndpoint("/api/v1/customer-portal/available-doctors");
-        tool.setHttpMethod("GET");
-        tool.setInputSchema("{\"required\":[\"specialtyId\",\"date\"],"
-                + "\"query\":{\"specialtyId\":\"{{specialtyId}}\",\"date\":\"{{date}}\"}}");
-        tool.setOutputSchema("{\"resultPath\":\"data\"}");
-        tool.setEnabled(true);
+        AiTool tool = api("find_available_doctors", "Available doctors for a specialty on a date",
+                "GET", "/api/v1/customer-portal/available-doctors?specialtyId={specialtyId}&date={date}", "data");
+        tool.setInputSchema("{\"type\":\"object\",\"properties\":{"
+                + "\"specialtyId\":{\"type\":\"integer\"},"
+                + "\"date\":{\"type\":\"string\",\"format\":\"date\"}},"
+                + "\"required\":[\"specialtyId\",\"date\"]}");
+        // Output = the doctor list (after result_path). Item fields a step can pick from (name, doctorId...).
+        tool.setOutputSchema("""
+                {"type":"array","items":{"type":"object","properties":{
+                  "doctorId":{"type":"integer"},
+                  "name":{"type":"string"},
+                  "qualification":{"type":"string"},
+                  "consultationFee":{"type":"number"},
+                  "slots":{"type":"array","items":{"type":"string"}},
+                  "occupiedSlots":{"type":"array","items":{"type":"string"}}}}}""");
         toolRepository.save(tool);
     }
 
-    // WRITE tool: book an appointment. confirm_required = runs only after the flow's CONFIRM step.
+    // POST write tool: body = the input properties. confirm_required = runs only after CONFIRM.
     private void seedBookAppointment() {
-        AiTool tool = new AiTool();
-        tool.setName("book_appointment");
-        tool.setDescription("Book an appointment (after confirmation)");
-        tool.setHandlerType("HTTP");
-        tool.setEndpoint("/api/v1/customer-portal/appointments");
-        tool.setHttpMethod("POST");
-        tool.setInputSchema("{\"required\":[\"doctorId\",\"date\",\"startTime\",\"reason\"],"
-                + "\"body\":{\"doctorId\":\"{{doctorId}}\",\"date\":\"{{date}}\","
-                + "\"startTime\":\"{{startTime}}\",\"reason\":\"{{reason}}\"}}");
-        tool.setOutputSchema("{\"resultPath\":\"data\"}");
+        AiTool tool = api("book_appointment", "Book an appointment (after confirmation)",
+                "POST", "/api/v1/customer-portal/appointments", "data");
+        tool.setInputSchema("{\"type\":\"object\",\"properties\":{"
+                + "\"doctorId\":{\"type\":\"integer\"},\"date\":{\"type\":\"string\",\"format\":\"date\"},"
+                + "\"startTime\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},"
+                + "\"required\":[\"doctorId\",\"date\",\"startTime\",\"reason\"]}");
+        // Output = the created appointment (after result_path). createdAt/updatedAt omitted (not useful here).
+        tool.setOutputSchema("""
+                {"type":"object","properties":{
+                  "id":{"type":"integer"},
+                  "patientId":{"type":"integer"},
+                  "doctorId":{"type":"integer"},
+                  "doctorName":{"type":"string"},
+                  "patientName":{"type":"string"},
+                  "appointmentDate":{"type":"string","format":"date"},
+                  "startTime":{"type":"string"},
+                  "endTime":{"type":"string"},
+                  "durationMinutes":{"type":"integer"},
+                  "status":{"type":"string"}}}""");
         tool.setConfirmRequired(true);
-        tool.setEnabled(true);
         toolRepository.save(tool);
+    }
+
+    private AiTool api(String name, String description, String method, String endpoint, String resultPath) {
+        AiTool tool = new AiTool();
+        tool.setName(name);
+        tool.setDescription(description);
+        tool.setType("API");
+        tool.setHttpMethod(method);
+        tool.setEndpoint(endpoint);
+        tool.setResultPath(resultPath);
+        tool.setEnabled(true);
+        return tool;
     }
 }
