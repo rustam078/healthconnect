@@ -5,6 +5,7 @@ import in.healthconnect.ai.conversation.dto.MessageView;
 import in.healthconnect.ai.conversation.entity.AiConversation;
 import in.healthconnect.ai.conversation.entity.AiConversationMessage;
 import in.healthconnect.ai.conversation.service.ConversationStore;
+import in.healthconnect.portal.CurrentUserProvider;
 import in.healthconnect.wrapper.ApiResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,28 +15,36 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-// Read APIs for the chat session list and one chat's history (USER + ASSISTANT only). Used by the test
-// chat UI to show past sessions and reopen them.
+// Read APIs for the chat session list and one chat's history (USER + ASSISTANT only). Everything is scoped
+// to the logged-in user, so each user (patient / doctor / admin) only ever sees their own chats.
 @RestController
 @RequestMapping("/api/v1/assistant/conversations")
 public class ConversationController {
 
     private final ConversationStore store;
+    private final CurrentUserProvider currentUser;
 
-    public ConversationController(ConversationStore store) {
+    public ConversationController(ConversationStore store, CurrentUserProvider currentUser) {
         this.store = store;
+        this.currentUser = currentUser;
     }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<ConversationSummary>>> list() {
-        List<ConversationSummary> out = store.list().stream().map(this::toSummary).toList();
+        List<ConversationSummary> out = store.list(currentUserRef()).stream().map(this::toSummary).toList();
         return ResponseEntity.ok(ApiResponse.success(out, "ok"));
     }
 
     @GetMapping("/{sessionId}/messages")
     public ResponseEntity<ApiResponse<List<MessageView>>> messages(@PathVariable String sessionId) {
-        List<MessageView> out = store.displayMessages(sessionId).stream().map(this::toView).toList();
+        List<MessageView> out = store.displayMessages(sessionId, currentUserRef()).stream()
+                .map(this::toView).toList();
         return ResponseEntity.ok(ApiResponse.success(out, "ok"));
+    }
+
+    // The logged-in user's id (from the JWT), used to scope every read to that user.
+    private String currentUserRef() {
+        return String.valueOf(currentUser.currentUser().getId());
     }
 
     private ConversationSummary toSummary(AiConversation c) {

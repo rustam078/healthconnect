@@ -11,6 +11,6 @@ public interface AiConversationRepository extends JpaRepository<AiConversation, 
     // Find the (single) conversation for a client session id.
     Optional<AiConversation> findBySessionId(String sessionId);
 
-    // All conversations, most recently used first - the session list in the UI.
-    List<AiConversation> findAllByOrderByUpdatedAtDesc();
+    // A user's conversations, most recently used first - the session list (scoped to the logged-in user).
+    List<AiConversation> findByUserRefOrderByUpdatedAtDesc(String userRef);
 }

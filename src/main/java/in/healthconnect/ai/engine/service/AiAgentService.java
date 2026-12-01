@@ -13,6 +13,7 @@ import in.healthconnect.ai.tool.dto.ToolResult;
 import in.healthconnect.ai.tool.entity.AiTool;
 import in.healthconnect.ai.tool.executor.ToolExecutor;
 import in.healthconnect.ai.tool.repository.AiToolRepository;
+import in.healthconnect.portal.CurrentUserProvider;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,9 +43,11 @@ public class AiAgentService {
     private final ToolExecutor toolExecutor;
     private final AiToolRepository toolRepository;
     private final ObjectMapper objectMapper;
+    private final CurrentUserProvider currentUser;
 
     public AgentReply handle(String sessionId, String userMessage) {
-        AiConversation conv = store.openOrStart(sessionId, null);
+        String userRef = String.valueOf(currentUser.currentUser().getId());   // owns the conversation
+        AiConversation conv = store.openOrStart(sessionId, userRef);
         List<ChatTurn> context = toTurns(store.recentHistory(conv.getId(), HISTORY_WINDOW));
         if (conv.getName() == null || conv.getName().isBlank()) {
             store.nameIfAbsent(conv.getId(), titleFor(userMessage));   // AI names a new session (once)

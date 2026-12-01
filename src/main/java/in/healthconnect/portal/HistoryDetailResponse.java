@@ -10,6 +10,6 @@ import java.util.List;
 
 // The full record of one past visit, shown in the History details panel.
 public record HistoryDetailResponse(Integer appointmentId, LocalDate appointmentDate, LocalTime startTime,
-                                    String doctorName, ConsultationResponse consultation,
+                                    String doctorName, String reason, ConsultationResponse consultation,
                                     List<OrderedTestResponse> tests, List<ReportResponse> reports) {
 }

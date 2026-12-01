@@ -8,11 +8,14 @@ import in.healthconnect.ai.conversation.repository.AiConversationRepository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 // Reads/writes the conversation transcript. The engine opens (or resumes) a session, appends each turn,
@@ -24,10 +27,17 @@ public class ConversationStore {
     private final AiConversationRepository conversations;
     private final AiConversationMessageRepository messages;
 
-    // Resume the session's conversation, or start a fresh ACTIVE one (generating an id if none was sent).
+    // Resume this user's session, or start a fresh ACTIVE one. A sessionId that belongs to someone else is
+    // never reused (no hijacking) - we start a new session instead.
     public AiConversation openOrStart(String sessionId, String userRef) {
         if (sessionId != null && !sessionId.isBlank()) {
-            return conversations.findBySessionId(sessionId).orElseGet(() -> create(sessionId, userRef));
+            AiConversation existing = conversations.findBySessionId(sessionId).orElse(null);
+            if (existing != null && Objects.equals(existing.getUserRef(), userRef)) {
+                return existing;
+            }
+            if (existing == null) {
+                return create(sessionId, userRef);
+            }
         }
         return create(UUID.randomUUID().toString(), userRef);
     }
@@ -68,17 +78,22 @@ public class ConversationStore {
         });
     }
 
-    // All conversations, most recently used first - the session list.
-    public List<AiConversation> list() {
-        return conversations.findAllByOrderByUpdatedAtDesc();
+    // This user's conversations, most recently used first - the session list.
+    public List<AiConversation> list(String userRef) {
+        return conversations.findByUserRefOrderByUpdatedAtDesc(userRef);
     }
 
-    // The chat to show for a session: USER + ASSISTANT turns only (TOOL rows are internal).
-    public List<AiConversationMessage> displayMessages(String sessionId) {
-        return conversations.findBySessionId(sessionId)
-                .map(c -> messages.findByConversationIdAndRoleInOrderByIdAsc(
-                        c.getId(), List.of(MessageRole.USER, MessageRole.ASSISTANT)))
-                .orElse(List.of());
+    // The chat to show for a session: USER + ASSISTANT turns only (TOOL rows are internal). Only the
+    // conversation's owner may read it - another user gets 403.
+    public List<AiConversationMessage> displayMessages(String sessionId, String userRef) {
+        AiConversation c = conversations.findBySessionId(sessionId).orElse(null);
+        if (c == null) {
+            return List.of();
+        }
+        if (!Objects.equals(c.getUserRef(), userRef)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your conversation");
+        }
+        return messages.findByConversationIdAndRoleInOrderByIdAsc(c.getId(), List.of(MessageRole.USER, MessageRole.ASSISTANT));
     }
 
     private String shortLabel(String text) {

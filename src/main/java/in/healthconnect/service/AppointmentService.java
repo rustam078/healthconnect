@@ -56,7 +56,7 @@ public class AppointmentService {
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found: " + appointmentId));
         return new HistoryDetailResponse(appointment.getId(), appointment.getAppointmentDate(),
-                appointment.getStartTime(), doctorFullName(appointment.getDoctor()),
+                appointment.getStartTime(), doctorFullName(appointment.getDoctor()), appointment.getReason(),
                 consultationService.getByAppointmentIdOrNull(appointmentId),
                 testOrderService.listOrdered(appointmentId),
                 reportService.listByAppointment(appointmentId));
