@@ -24,6 +24,9 @@ public class AiConversation extends BaseEntity {
     @Column(name = "session_id", nullable = false, unique = true, length = 64)
     private String sessionId;         // client-supplied conversation id (X-Ai-Session-Id)
 
+    @Column(name = "name", length = 150)
+    private String name;              // a short label (the first user message) so the chat is recognisable
+
     @Column(name = "user_ref", length = 100)
     private String userRef;           // who the chat is for (patient id / username); null for admin test
 

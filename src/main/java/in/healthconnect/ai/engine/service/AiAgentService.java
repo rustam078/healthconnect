@@ -46,6 +46,9 @@ public class AiAgentService {
     public AgentReply handle(String sessionId, String userMessage) {
         AiConversation conv = store.openOrStart(sessionId, null);
         List<ChatTurn> context = toTurns(store.recentHistory(conv.getId(), HISTORY_WINDOW));
+        if (conv.getName() == null || conv.getName().isBlank()) {
+            store.nameIfAbsent(conv.getId(), titleFor(userMessage));   // AI names a new session (once)
+        }
         store.addUser(conv.getId(), userMessage);
         log.info("[AGENT] conv={} USER: {}", conv.getSessionId(), userMessage);
 
@@ -76,9 +79,30 @@ public class AiAgentService {
         log.info("[AGENT] conv={} TOOL-CALL {} args={}", conv.getSessionId(), call.tool, call.args);
         ToolResult result = toolExecutor.execute(call.tool, args);
         log.info("[AGENT] conv={} TOOL-RESULT {} ok={} msg={}", conv.getSessionId(), call.tool, result.ok(), result.message());
+        if (result.ok() && isWriteTool(call.tool)) {
+            store.setStatus(conv.getId(), "COMPLETED", null);   // a write succeeded (e.g. appointment booked)
+        }
         String json = toJson(result);
         store.addTool(conv.getId(), call.tool, json);
         return json;
+    }
+
+    // A write tool is one that needs confirmation (e.g. book_appointment) - its success completes the chat.
+    private boolean isWriteTool(String toolName) {
+        return toolRepository.findByNameAndEnabledTrue(toolName).map(AiTool::isConfirmRequired).orElse(false);
+    }
+
+    // A short, meaningful title for a new chat (one small LLM call); falls back to the raw first message.
+    private String titleFor(String firstMessage) {
+        try {
+            String title = llmService.complete(AiPrompts.CHAT_TITLE, List.of(), firstMessage).reply();
+            if (title != null && !title.isBlank()) {
+                return title.strip().replaceAll("^[\"']|[\"']$", "");
+            }
+        } catch (Exception e) {
+            log.warn("[AGENT] title generation failed: {}", e.getMessage());
+        }
+        return firstMessage;
     }
 
     // Save the final assistant reply with the turn's total tokens and return it to the client.

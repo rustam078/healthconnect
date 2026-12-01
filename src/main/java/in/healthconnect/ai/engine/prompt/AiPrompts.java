@@ -34,6 +34,15 @@ public final class AiPrompts {
             Always understand the user's intent and guide them toward the most relevant next step without being pushy.
             """;
 
+    // A short, meaningful chat title from the user's first message (so the session list reads nicely even
+    // when the first message is just "hi"). One tiny LLM call per new conversation.
+    public static final String CHAT_TITLE = """
+            Create a very short chat title (3 to 6 words) that captures what the user wants, based on their
+            first message. Keep it in the SAME language as the message. If the message is just a greeting
+            with no topic, reply exactly: New chat.
+            Reply with ONLY the title - no quotes, no trailing punctuation, nothing else.
+            """;
+
     // The AI-only agent's brain: it books appointments using ONLY the listed tools, deciding each step
     // itself. {tools} = the enabled tool catalog (name, description, inputs). Tool calls are plain JSON so
     // the agent stays model-agnostic (no native function-calling needed).

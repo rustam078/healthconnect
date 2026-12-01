@@ -58,6 +58,37 @@ public class ConversationStore {
         return recent;
     }
 
+    // Name a conversation from its first user message (only if it has no name yet).
+    public void nameIfAbsent(Integer conversationId, String firstMessage) {
+        conversations.findById(conversationId).ifPresent(c -> {
+            if (c.getName() == null || c.getName().isBlank()) {
+                c.setName(shortLabel(firstMessage));
+                conversations.save(c);
+            }
+        });
+    }
+
+    // All conversations, most recently used first - the session list.
+    public List<AiConversation> list() {
+        return conversations.findAllByOrderByUpdatedAtDesc();
+    }
+
+    // The chat to show for a session: USER + ASSISTANT turns only (TOOL rows are internal).
+    public List<AiConversationMessage> displayMessages(String sessionId) {
+        return conversations.findBySessionId(sessionId)
+                .map(c -> messages.findByConversationIdAndRoleInOrderByIdAsc(
+                        c.getId(), List.of(MessageRole.USER, MessageRole.ASSISTANT)))
+                .orElse(List.of());
+    }
+
+    private String shortLabel(String text) {
+        if (text == null) {
+            return null;
+        }
+        String t = text.strip();
+        return t.length() <= 30 ? t : t.substring(0, 30) + "…";
+    }
+
     // Mark a conversation ACTIVE/COMPLETED/FAILED and (optionally) record the detected intent.
     public void setStatus(Integer conversationId, String status, String intent) {
         conversations.findById(conversationId).ifPresent(c -> {
@@ -70,8 +101,7 @@ public class ConversationStore {
     }
 
     private AiConversation create(String sessionId, String userRef) {
-        return conversations.save(AiConversation.builder()
-                .sessionId(sessionId).userRef(userRef).status("ACTIVE").build());
+        return conversations.save(AiConversation.builder().sessionId(sessionId).userRef(userRef).status("ACTIVE").build());
     }
 
     private AiConversationMessage.AiConversationMessageBuilder base(Integer conversationId, MessageRole role,
