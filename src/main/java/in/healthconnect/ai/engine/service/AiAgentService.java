@@ -1,0 +1,186 @@
+package in.healthconnect.ai.engine.service;
+
+import in.healthconnect.ai.conversation.dto.TokenUsage;
+import in.healthconnect.ai.conversation.entity.AiConversation;
+import in.healthconnect.ai.conversation.entity.AiConversationMessage;
+import in.healthconnect.ai.conversation.entity.MessageRole;
+import in.healthconnect.ai.conversation.service.ConversationStore;
+import in.healthconnect.ai.engine.dto.AgentReply;
+import in.healthconnect.ai.engine.dto.ChatTurn;
+import in.healthconnect.ai.engine.dto.LlmResponse;
+import in.healthconnect.ai.engine.prompt.AiPrompts;
+import in.healthconnect.ai.tool.dto.ToolResult;
+import in.healthconnect.ai.tool.entity.AiTool;
+import in.healthconnect.ai.tool.executor.ToolExecutor;
+import in.healthconnect.ai.tool.repository.AiToolRepository;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+// AI-ONLY agent (experiment): the LLM drives the whole conversation. Each turn we feed it the system
+// prompt (with the tool catalog) + recent history; it either calls a tool (plain JSON) or replies to the
+// user. We run the tool, feed the result back, and loop - up to MAX_STEPS. Every LLM call's tokens are
+// summed so we can see what one turn costs. Heavy logging shows exactly what the model decided.
+@Service
+@RequiredArgsConstructor
+public class AiAgentService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiAgentService.class);
+    private static final int MAX_STEPS = 5;        // tool calls allowed per user message (loop guard)
+    private static final int HISTORY_WINDOW = 10;  // recent turns given to the LLM as context
+
+    private final LlmService llmService;
+    private final ConversationStore store;
+    private final ToolExecutor toolExecutor;
+    private final AiToolRepository toolRepository;
+    private final ObjectMapper objectMapper;
+
+    public AgentReply handle(String sessionId, String userMessage) {
+        AiConversation conv = store.openOrStart(sessionId, null);
+        List<ChatTurn> context = toTurns(store.recentHistory(conv.getId(), HISTORY_WINDOW));
+        store.addUser(conv.getId(), userMessage);
+        log.info("[AGENT] conv={} USER: {}", conv.getSessionId(), userMessage);
+
+        String system = buildSystemPrompt();
+        int[] totals = {0, 0, 0};   // prompt, completion, total - summed across every LLM call this turn
+        String input = userMessage;
+
+        for (int step = 0; step < MAX_STEPS; step++) {
+            LlmResponse llm = llmService.complete(system, context, input);
+            add(totals, llm.usage());
+            log.info("[AGENT] conv={} step={} tokens(p/c/t)={}/{}/{} LLM: {}", conv.getSessionId(), step, totals[0], totals[1], totals[2], llm.reply());
+
+            ToolCall call = parseToolCall(llm.reply());
+            if (call == null) {
+                return finish(conv, llm.reply(), totals);
+            }
+            context.add(new ChatTurn(MessageRole.USER, input));
+            context.add(new ChatTurn(MessageRole.ASSISTANT, llm.reply()));
+            input = "TOOL_RESULT " + call.tool + ": " + runTool(conv, call);
+        }
+        return finish(conv, "Sorry, I couldn't complete that. Could you try again?", totals);
+    }
+
+    // Run one tool the LLM asked for and return its result as JSON text (also saved to the transcript).
+    private String runTool(AiConversation conv, ToolCall call) {
+        Map<String, Object> args = new HashMap<>(call.args == null ? Map.of() : call.args);
+        args.put("__confirmed", "true");   // experiment: let writes run; the model confirms via the prompt
+        log.info("[AGENT] conv={} TOOL-CALL {} args={}", conv.getSessionId(), call.tool, call.args);
+        ToolResult result = toolExecutor.execute(call.tool, args);
+        log.info("[AGENT] conv={} TOOL-RESULT {} ok={} msg={}", conv.getSessionId(), call.tool, result.ok(), result.message());
+        String json = toJson(result);
+        store.addTool(conv.getId(), call.tool, json);
+        return json;
+    }
+
+    // Save the final assistant reply with the turn's total tokens and return it to the client.
+    private AgentReply finish(AiConversation conv, String reply, int[] t) {
+        store.addAssistant(conv.getId(), reply, new TokenUsage(t[0], t[1], t[2]));
+        log.info("[AGENT] conv={} DONE tokens(p/c/t)={}/{}/{}", conv.getSessionId(), t[0], t[1], t[2]);
+        return new AgentReply(conv.getSessionId(), reply, t[0], t[1], t[2]);
+    }
+
+    private String buildSystemPrompt() {
+        return AiPrompts.AGENT_SYSTEM.replace("{tools}", toolCatalog(toolRepository.findByEnabledTrue()));
+    }
+
+    // One line per tool: name, description, and its input fields (* = required) - from the tool's schema.
+    private String toolCatalog(List<AiTool> tools) {
+        StringBuilder sb = new StringBuilder();
+        int index = 1;
+
+        for (AiTool tool : tools) {
+            sb.append(index++).append(". ")
+                    .append(tool.getName()).append(": ")
+                    .append(tool.getDescription() == null ? "" : tool.getDescription())
+                    .append("\n  inputs: ")
+                    .append(inputFields(tool.getInputSchema()))
+                    .append("\n");
+        }
+
+        return sb.isEmpty() ? "(no tools available)" : sb.toString();
+    }
+
+    // Read the input JSON Schema into a short "field*, field" list (required fields marked with *).
+    private String inputFields(String schemaJson) {
+        if (schemaJson == null || schemaJson.isBlank()) {
+            return "(none)";
+        }
+        try {
+            JsonNode schema = objectMapper.readTree(schemaJson);
+            JsonNode props = schema.path("properties");
+            List<String> required = new ArrayList<>();
+            schema.path("required").forEach(n -> required.add(n.asString()));
+            List<String> fields = new ArrayList<>();
+            props.propertyNames().forEach(name -> fields.add(name + (required.contains(name) ? "*" : "")));
+            return fields.isEmpty() ? "(none)" : String.join(", ", fields);
+        } catch (Exception e) {
+            return "(none)";
+        }
+    }
+
+    // If the reply is a {"tool":...,"args":...} object, parse it; otherwise it's a normal text reply.
+    private ToolCall parseToolCall(String reply) {
+        if (reply == null) {
+            return null;
+        }
+        String json = stripFences(reply).trim();
+        if (!json.startsWith("{")) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            if (!node.hasNonNull("tool")) {
+                return null;
+            }
+            Map<String, Object> args = node.has("args")
+                    ? objectMapper.convertValue(node.get("args"), Map.class) : Map.of();
+            return new ToolCall(node.get("tool").asString(), args);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // Strip a ```json ... ``` (or ``` ... ```) fence the model sometimes wraps JSON in.
+    private String stripFences(String text) {
+        String t = text.trim();
+        if (t.startsWith("```")) {
+            t = t.replaceFirst("(?s)^```[a-zA-Z]*\\s*", "").replaceFirst("(?s)\\s*```$", "");
+        }
+        return t;
+    }
+
+    private List<ChatTurn> toTurns(List<AiConversationMessage> messages) {
+        List<ChatTurn> turns = new ArrayList<>();
+        for (AiConversationMessage m : messages) {
+            turns.add(new ChatTurn(m.getRole(), m.getContent()));
+        }
+        return turns;
+    }
+
+    private void add(int[] totals, TokenUsage usage) {
+        totals[0] += usage.prompt() == null ? 0 : usage.prompt();
+        totals[1] += usage.completion() == null ? 0 : usage.completion();
+        totals[2] += usage.total() == null ? 0 : usage.total();
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            return String.valueOf(value);
+        }
+    }
+
+    // The LLM's parsed tool request.
+    private record ToolCall(String tool, Map<String, Object> args) {
+    }
+}

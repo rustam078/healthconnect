@@ -7,8 +7,11 @@ import in.healthconnect.ai.conversation.repository.AiConversationMessageReposito
 import in.healthconnect.ai.conversation.repository.AiConversationRepository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,8 +27,7 @@ public class ConversationStore {
     // Resume the session's conversation, or start a fresh ACTIVE one (generating an id if none was sent).
     public AiConversation openOrStart(String sessionId, String userRef) {
         if (sessionId != null && !sessionId.isBlank()) {
-            return conversations.findBySessionId(sessionId)
-                    .orElseGet(() -> create(sessionId, userRef));
+            return conversations.findBySessionId(sessionId).orElseGet(() -> create(sessionId, userRef));
         }
         return create(UUID.randomUUID().toString(), userRef);
     }
@@ -46,6 +48,14 @@ public class ConversationStore {
 
     public List<AiConversationMessage> history(Integer conversationId) {
         return messages.findByConversationIdOrderByIdAsc(conversationId);
+    }
+
+    // The last `limit` turns, oldest first - the context window we feed the LLM each turn.
+    public List<AiConversationMessage> recentHistory(Integer conversationId, int limit) {
+        List<AiConversationMessage> recent = new ArrayList<>(
+                messages.findByConversationIdOrderByIdDesc(conversationId, PageRequest.of(0, limit)));
+        Collections.reverse(recent);
+        return recent;
     }
 
     // Mark a conversation ACTIVE/COMPLETED/FAILED and (optionally) record the detected intent.
