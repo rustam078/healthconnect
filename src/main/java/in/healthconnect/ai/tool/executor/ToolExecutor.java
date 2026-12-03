@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.Collection;
 import java.util.Map;
 
 // The gate every tool call goes through: find the tool (DB) -> check required inputs (JSON Schema) ->
@@ -39,9 +40,9 @@ public class ToolExecutor {
         if (tool == null) {
             return fail("unknown or disabled tool: " + toolName);
         }
-        String missing = firstMissingRequired(tool.getInputSchema(), inputs);
-        if (missing != null) {
-            return fail("missing required input: " + missing);
+        String validationError = validateInputs(tool.getInputSchema(), inputs);
+        if (validationError != null) {
+            return fail(validationError);
         }
         if (tool.isConfirmRequired() && !"true".equals(String.valueOf(inputs.get("__confirmed")))) {
             return fail("this tool needs confirmation first");
@@ -69,25 +70,119 @@ public class ToolExecutor {
     }
 
     // Return the first required key (from the input JSON Schema) that is missing/blank, or null if all present.
-    private String firstMissingRequired(String schemaJson, Map<String, Object> inputs) {
+//    private String firstMissingRequired(String schemaJson, Map<String, Object> inputs) {
+//        if (schemaJson == null || schemaJson.isBlank()) {
+//            return null;
+//        }
+//        try {
+//            JsonNode required = objectMapper.readTree(schemaJson).path("required");
+//            for (JsonNode keyNode : required) {
+//                String key = keyNode.asString();
+//                Object value = inputs.get(key);
+//                if (value == null || value.toString().isBlank()) {
+//                    return key;
+//                }
+//            }
+//        } catch (Exception e) {
+//            log.warn("[FLOW·ai][tool] bad input schema: {}", e.getMessage());
+//        }
+//        return null;
+//    }
+    private String validateInputs(String schemaJson, Map<String, Object> inputs) {
+
         if (schemaJson == null || schemaJson.isBlank()) {
-            return null;
+            return "tool input schema is not configured";
         }
+
         try {
-            JsonNode required = objectMapper.readTree(schemaJson).path("required");
-            for (JsonNode keyNode : required) {
-                String key = keyNode.asString();
-                Object value = inputs.get(key);
-                if (value == null || value.toString().isBlank()) {
-                    return key;
+            JsonNode schema = objectMapper.readTree(schemaJson);
+
+            if (!"object".equals(schema.path("type").asString())) {
+                return "invalid tool input schema: root must be object";
+            }
+
+            JsonNode properties = schema.path("properties");
+
+            // Check unknown fields
+            for (String key : inputs.keySet()) {
+                if (key.startsWith("__")) {
+                    continue;
+                }
+
+                if (!properties.has(key)) {
+                    return "unknown input field: " + key;
                 }
             }
+
+            // Check required fields
+            for (JsonNode requiredNode : schema.path("required")) {
+                String key = requiredNode.asString();
+                Object value = inputs.get(key);
+
+                if (value == null || value.toString().isBlank()) {
+                    return "missing required input: " + key;
+                }
+            }
+
+            // Check field types and formats
+            var fields = properties.propertyNames();
+
+            for (String key : fields) {
+                Object value = inputs.get(key);
+
+                if (value == null) {
+                    continue;
+                }
+
+                JsonNode fieldSchema = properties.path(key);
+                String type = fieldSchema.path("type").asString();
+
+                String error = validateField(key, value, type, fieldSchema);
+
+                if (error != null) {
+                    return error;
+                }
+            }
+
+            return null;
+
         } catch (Exception e) {
-            log.warn("[FLOW·ai][tool] bad input schema: {}", e.getMessage());
+            log.error("[TOOL] Input schema validation failed", e);
+            return "invalid tool input schema";
         }
-        return null;
     }
 
+    private String validateField(
+            String key,
+            Object value,
+            String type,
+            JsonNode schema
+    ) {
+        boolean valid = switch (type) {
+            case "string" -> value instanceof String;
+            case "integer" -> value instanceof Number
+                    && new java.math.BigDecimal(value.toString()).stripTrailingZeros().scale() <= 0;
+            case "number" -> value instanceof Number;
+            case "boolean" -> value instanceof Boolean;
+            case "object" -> value instanceof Map<?, ?>;
+            case "array" -> value instanceof Collection<?>;
+            default -> false;
+        };
+
+        if (!valid) {
+            return "invalid type for '" + key + "': expected " + type;
+        }
+
+        if ("date".equals(schema.path("format").asString())) {
+            try {
+                java.time.LocalDate.parse(value.toString());
+            } catch (Exception e) {
+                return "invalid date format for '" + key + "': expected yyyy-MM-dd";
+            }
+        }
+
+        return null;
+    }
     private ToolResult fail(String message) {
         log.info("[FLOW·ai][tool] blocked: {}", message);
         return new ToolResult(false, null, message);

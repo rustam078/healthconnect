@@ -19,4 +19,5 @@ public interface AiConversationMessageRepository extends JpaRepository<AiConvers
     // Only the given roles, oldest first - used to show the chat (USER + ASSISTANT, no TOOL rows).
     List<AiConversationMessage> findByConversationIdAndRoleInOrderByIdAsc(Integer conversationId,
                                                                          Collection<MessageRole> roles);
+    List<AiConversationMessage> findByConversationIdAndRoleInOrderByIdDesc(Integer conversationId, Collection<MessageRole> roles, Pageable pageable);
 }

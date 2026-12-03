@@ -63,7 +63,10 @@ public class ConversationStore {
     // The last `limit` turns, oldest first - the context window we feed the LLM each turn.
     public List<AiConversationMessage> recentHistory(Integer conversationId, int limit) {
         List<AiConversationMessage> recent = new ArrayList<>(
-                messages.findByConversationIdOrderByIdDesc(conversationId, PageRequest.of(0, limit)));
+                messages.findByConversationIdAndRoleInOrderByIdDesc(conversationId,
+                        List.of(MessageRole.USER, MessageRole.ASSISTANT),
+                        PageRequest.of(0, limit)));
+
         Collections.reverse(recent);
         return recent;
     }

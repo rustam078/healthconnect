@@ -70,7 +70,8 @@ public class AiAgentService {
             }
             context.add(new ChatTurn(MessageRole.USER, input));
             context.add(new ChatTurn(MessageRole.ASSISTANT, llm.reply()));
-            input = "TOOL_RESULT " + call.tool + ": " + runTool(conv, call);
+            String result = runTool(conv, call);
+            input = formatToolResult(call.tool, result);
         }
         return finish(conv, "Sorry, I couldn't complete that. Could you try again?", totals);
     }
@@ -122,36 +123,105 @@ public class AiAgentService {
     // One line per tool: name, description, and its input fields (* = required) - from the tool's schema.
     private String toolCatalog(List<AiTool> tools) {
         StringBuilder sb = new StringBuilder();
-        int index = 1;
 
+        int index = 1;
         for (AiTool tool : tools) {
-            sb.append(index++).append(". ")
-                    .append(tool.getName()).append(": ")
+            sb.append(index++).append(". ").append(tool.getName())
+                    .append("\n   Description: ")
                     .append(tool.getDescription() == null ? "" : tool.getDescription())
-                    .append("\n  inputs: ")
+                    .append("\n   Inputs: ")
                     .append(inputFields(tool.getInputSchema()))
-                    .append("\n");
+                    .append("\n   Output: ")
+                    .append(outputFields(tool.getOutputSchema()))
+                    .append("\n\n");
         }
 
         return sb.isEmpty() ? "(no tools available)" : sb.toString();
     }
-
     // Read the input JSON Schema into a short "field*, field" list (required fields marked with *).
     private String inputFields(String schemaJson) {
         if (schemaJson == null || schemaJson.isBlank()) {
-            return "(none)";
+            return "None";
         }
+
         try {
             JsonNode schema = objectMapper.readTree(schemaJson);
             JsonNode props = schema.path("properties");
+
             List<String> required = new ArrayList<>();
             schema.path("required").forEach(n -> required.add(n.asString()));
+
             List<String> fields = new ArrayList<>();
-            props.propertyNames().forEach(name -> fields.add(name + (required.contains(name) ? "*" : "")));
-            return fields.isEmpty() ? "(none)" : String.join(", ", fields);
+
+            props.propertyNames().forEach(name -> {
+                JsonNode field = props.path(name);
+
+                StringBuilder item = new StringBuilder(name)
+                        .append(": ")
+                        .append(field.path("type").asString("unknown"));
+
+                if (field.hasNonNull("format")) {
+                    item.append(", format=").append(field.path("format").asString());
+                }
+
+                if (required.contains(name)) {
+                    item.append(" (required)");
+                }
+
+                fields.add(item.toString());
+            });
+
+            return fields.isEmpty() ? "None" : String.join("; ", fields);
+
         } catch (Exception e) {
-            return "(none)";
+            log.warn("[AGENT] Invalid input schema: {}", e.getMessage());
+            return "Schema unavailable";
         }
+    }
+
+    private String outputFields(String schemaJson) {
+        if (schemaJson == null || schemaJson.isBlank()) {
+            return "Not defined";
+        }
+
+        try {
+            JsonNode schema = objectMapper.readTree(schemaJson);
+
+            String type = schema.path("type").asString("unknown");
+
+            if ("array".equals(type)) {
+                JsonNode items = schema.path("items");
+                return "Array of " + objectFields(items);
+            }
+
+            if ("object".equals(type)) {
+                return objectFields(schema);
+            }
+
+            return type;
+
+        } catch (Exception e) {
+            log.warn("[AGENT] Invalid output schema: {}", e.getMessage());
+            return "Schema unavailable";
+        }
+    }
+
+    private String objectFields(JsonNode schema) {
+        JsonNode props = schema.path("properties");
+
+        List<String> fields = new ArrayList<>();
+
+        props.propertyNames().forEach(name -> {
+            JsonNode field = props.path(name);
+
+            String type = field.path("type").asString("unknown");
+
+            fields.add(name + ": " + type);
+        });
+
+        return fields.isEmpty()
+                ? schema.path("type").asString("object")
+                : "{" + String.join(", ", fields) + "}";
     }
 
     // If the reply is a {"tool":...,"args":...} object, parse it; otherwise it's a normal text reply.
@@ -188,7 +258,9 @@ public class AiAgentService {
     private List<ChatTurn> toTurns(List<AiConversationMessage> messages) {
         List<ChatTurn> turns = new ArrayList<>();
         for (AiConversationMessage m : messages) {
-            turns.add(new ChatTurn(m.getRole(), m.getContent()));
+            if (m.getRole() == MessageRole.USER || m.getRole() == MessageRole.ASSISTANT) {
+                turns.add(new ChatTurn(m.getRole(), m.getContent()));
+            }
         }
         return turns;
     }
@@ -209,5 +281,14 @@ public class AiAgentService {
 
     // The LLM's parsed tool request.
     private record ToolCall(String tool, Map<String, Object> args) {
+    }
+
+    private String formatToolResult(String toolName, String resultJson) {
+        return """
+            <TOOL_RESULT>
+            Tool: %s
+            Data: %s
+            </TOOL_RESULT>
+            """.formatted(toolName, resultJson);
     }
 }
