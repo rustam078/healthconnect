@@ -117,7 +117,9 @@ public class AiAgentService {
     }
 
     private String buildSystemPrompt() {
-        return AiPrompts.AGENT_SYSTEM.replace("{tools}", toolCatalog(toolRepository.findByEnabledTrue()));
+        return AiPrompts.AGENT_SYSTEM
+                .replace("{today}", java.time.LocalDate.now().toString())
+                .replace("{tools}", toolCatalog(toolRepository.findByEnabledTrue()));
     }
 
     // One line per tool: name, description, and its input fields (* = required) - from the tool's schema.
