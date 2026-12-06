@@ -8,7 +8,7 @@ doctors, specialties, doctor availability, and appointments.
 Actively enhancing this project as a way to learn backend concepts (events, async,
 caching, scheduling, reporting, payments, third-party integration, design patterns).
 
-👉 **[See the full backlog → BACKLOG.md](BACKLOG.md)** — 26 step-by-step tickets,
+👉 **[See the full backlog → BACKLOG.md](docs/BACKLOG.md)** — 26 step-by-step tickets,
 each with description, acceptance criteria, validation, the concept to learn, and a
 code snippet.
 

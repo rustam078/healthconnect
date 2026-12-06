@@ -33,31 +33,21 @@ Think of it like a **restaurant**:
 - The **notebook** (Conversation tables) records every word, so we can resume and count cost.
 - The **brain** (the LLM, Google Gemini) is the waiter's reasoning.
 
-```mermaid
-flowchart LR
-    subgraph FE["🖥️ Frontend (React)"]
-        Chat["AiChatTestPage\n(chat UI + session list)"]
-    end
-
-    subgraph BE["⚙️ Backend — ai module"]
-        Ctrl["AssistantController\n/assistant/handle"]
-        Agent["AiAgentService\n(the brain / loop)"]
-        Llm["LlmService → ModelGateway"]
-        Tools["ToolExecutor\n→ Http / Sql executor"]
-        Store["ConversationStore"]
-    end
-
-    subgraph EXT["☁️ Outside"]
-        Gemini["Google Gemini\n(LLM)"]
-        Core["CORE REST APIs\n(doctors, appointments)"]
-        DB[("MySQL\nconversations, tools, intents")]
-    end
-
-    Chat -->|"question + sessionId"| Ctrl --> Agent
-    Agent -->|"think"| Llm --> Gemini
-    Agent -->|"act"| Tools --> Core
-    Agent -->|"remember"| Store --> DB
-    Agent -->|"reply + tokens"| Ctrl --> Chat
+```text
+ FRONTEND (React)
+   AiChatTestPage  ·  chat UI + session list
+        |   ^
+   ask  |   |  reply + tokens
+        v   |
+ BACKEND · ai module
+   AssistantController  (/assistant/handle)
+        |
+        v
+   AiAgentService   ·  the brain / ReAct loop
+        |
+        |-- think -----> LlmService + ModelGateway ---> Google Gemini (LLM)
+        |-- act -------> ToolExecutor (Http / Sql) ----> CORE REST APIs
+        |-- remember --> ConversationStore -----------> MySQL (DB tables)
 ```
 
 ---
@@ -91,41 +81,31 @@ controller / dto).
 This is the **most important diagram in the module**. It shows the **ReAct loop** — the model
 **Rea**sons, then **Act**s (calls a tool), sees the result, and reasons again, up to 5 times.
 
-```mermaid
-sequenceDiagram
-    actor U as Patient
-    participant C as AssistantController
-    participant A as AiAgentService
-    participant L as LlmService → Gemini
-    participant T as ToolExecutor → CORE
-    participant S as ConversationStore → DB
-
-    U->>C: "chest pain, book a doctor" (+ sessionId)
-    C->>A: handle(sessionId, message)
-    A->>S: openOrStart(sessionId, userRef)   %% resume or create
-    A->>S: recentHistory(last 10 turns)
-    A->>S: nameIfAbsent(AI title)            %% only for a new chat
-    A->>S: addUser(message)
-    A->>A: buildSystemPrompt()               %% prompt + {today} + {tools}
-
-    loop up to MAX_STEPS = 5
-        A->>L: complete(system, history, input)
-        L-->>A: reply text + token usage
-        A->>A: parseToolCall(reply)
-
-        alt reply is a tool call {"tool":...}
-            A->>T: execute(tool, args)
-            T->>T: validate inputs (JSON Schema)
-            T->>+CORE: GET/POST (with patient token)
-            CORE-->>-T: data
-            T-->>A: ToolResult (ok, output)
-            A->>S: addTool(result)            %% saved, fed back to model
-        else reply is plain text (final answer)
-            A->>S: addAssistant(reply, tokens)
-            A-->>C: AgentReply(reply, tokens)
-            C-->>U: shows reply + token badge
-        end
-    end
+```text
+ Patient:  "chest pain, book a doctor"  (+ sessionId)
+     |
+     v
+ AssistantController  -->  AiAgentService
+     |
+     |  1. open / resume the conversation        (ConversationStore)
+     |  2. load last 10 turns  +  save user's message
+     |  3. build system prompt   (adds today's date + tool list)
+     v
+ +=================  LOOP  (up to 5 steps)  =================+
+ |  ask Gemini  (LlmService)                                |
+ |      |                                                   |
+ |      |--- reply = TOOL CALL  {"tool": ...}               |
+ |      |        -> ToolExecutor: validate -> call CORE API |
+ |      |        -> feed result back ----------------+      |
+ |      |                                            |      |
+ |      |   <------------- loop again <--------------+      |
+ |      |                                                   |
+ |      '--- reply = PLAIN TEXT  (final answer)             |
+ |               -> save with token count -> return        |
+ +==========================================================+
+     |
+     v
+ Patient sees the reply  +  a token badge
 ```
 
 ### The same flow in words
@@ -163,16 +143,25 @@ sequenceDiagram
 
 This is the heart of the architecture — and the reason we are building it in stages.
 
-```mermaid
-flowchart TB
-    msg["Patient message"] --> router{"Which brain?\n(future: a router)"}
-
-    router -->|"flexible / open chat"| ai["🤖 AI-only brain\n(AiAgentService)\nLLM decides every step"]
-    router -->|"known flow, e.g. booking"| flow["📋 Intent-Flow brain\n(deterministic steps from config)\n— PLANNED (Stage 4)"]
-
-    ai --> tools["🔧 Same Tools (DB)\nlist_specialties, find_doctors, book"]
-    flow --> tools
-    tools --> core["CORE APIs"]
+```text
+                      Patient message
+                            |
+                            v
+                     which brain?            (future: a router)
+            +---------------+----------------+
+   flexible / open chat              known flow (e.g. booking)
+            |                                |
+            v                                v
+     AI-only brain                   Intent-Flow brain
+     (AiAgentService)                (deterministic config)
+     LLM decides every step          steps -- PLANNED, Stage 4
+            |                                |
+            +---------------+----------------+
+                            v
+        Same Tools (DB):  list_specialties, find_doctors, book
+                            |
+                            v
+                        CORE APIs
 ```
 
 | | 🤖 **AI‑only brain** (today) | 📋 **Intent‑Flow brain** (planned) |

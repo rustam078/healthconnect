@@ -16,7 +16,7 @@ import java.time.LocalDate;
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
-@SQLDelete(sql = "UPDATE Patient SET is_deleted = true WHERE id = ?")
+@SQLDelete(sql = "UPDATE patient SET is_deleted = true WHERE id = ?")
 public class Patient extends BaseEntity {
 
     @NotBlank
