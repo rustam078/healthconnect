@@ -49,48 +49,141 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
     // display - the string itself is the shown label and the saved value.
     private static final String BOOK_APPOINTMENT_JSON = """
             {
-              "intent": "BOOK_APPOINTMENT",
-              "name": "Book Appointment",
-              "version": 1,
-              "steps": [
-                { "id": "collect_symptom", "type": "COLLECT", "slot": "symptom", "valueType": "STRING",
-                  "required": true, "prompt": "Please describe your health problem." },
-                { "id": "select_specialty", "type": "SELECT", "mode": "SUGGEST",
-                  "options": { "source": "TOOL", "tool": "list_specialties" },
-                  "recommendation": { "basedOn": ["symptom"] },
-                  "display": { "labelKey": "name", "valueKey": "id" },
-                  "saveAs": "specialtyId", "required": true },
-                { "id": "collect_date", "type": "COLLECT", "slot": "date", "valueType": "DATE",
-                  "required": true, "prompt": "Which date would you prefer for your appointment?" },
-                { "id": "find_doctors", "type": "TOOL", "tool": "find_available_doctors",
-                  "inputs": {
-                    "specialtyId": { "source": "SLOT", "key": "specialtyId" },
-                    "date": { "source": "SLOT", "key": "date" }
-                  },
-                  "saveAs": "doctors" },
-                { "id": "select_doctor", "type": "SELECT", "mode": "CHOOSE",
-                  "options": { "source": "STEP_OUTPUT", "step": "find_doctors", "path": "doctors" },
-                  "display": { "labelKey": "name", "valueKey": "doctorId" },
-                  "saveAs": "doctorId", "required": true },
-                { "id": "select_time", "type": "SELECT", "mode": "CHOOSE",
-                  "options": { "source": "STEP_OUTPUT", "step": "find_doctors", "path": "doctors" },
-                  "filter": { "field": "doctorId", "equals": { "source": "SLOT", "key": "doctorId" } },
-                  "childrenPath": "slots",
-                  "saveAs": "startTime", "required": true },
-                { "id": "confirm_appointment", "type": "CONFIRM",
-                  "message": "Please confirm your appointment details before booking.",
-                  "summary": ["symptom", "specialtyId", "date", "doctorId", "startTime"] },
-                { "id": "book_appointment", "type": "TOOL", "tool": "book_appointment", "requiresConfirmation": true,
-                  "inputs": {
-                    "doctorId": { "source": "SLOT", "key": "doctorId" },
-                    "date": { "source": "SLOT", "key": "date" },
-                    "startTime": { "source": "SLOT", "key": "startTime" },
-                    "reason": { "source": "SLOT", "key": "symptom" }
-                  },
-                  "saveAs": "booking" },
-                { "id": "booking_success", "type": "RESPOND",
-                  "message": "Your appointment has been successfully booked." }
-              ]
-            }
+               "intent": "BOOK_APPOINTMENT",
+               "name": "Book Appointment",
+               "version": 1,
+               "steps": [
+                 {
+                   "id": "collect_appointment_reason",
+                   "type": "COLLECT",
+                   "slot": "appointmentReason",
+                   "valueType": "STRING",
+                   "required": true,
+                   "prompt": "Please describe your health problem or the reason for your consultation."
+                 },
+                 {
+                   "id": "select_specialty",
+                   "type": "SELECT",
+                   "mode": "SUGGEST",
+                   "options": {
+                     "source": "TOOL",
+                     "tool": "list_specialties"
+                   },
+                   "recommendation": {
+                     "basedOn": [
+                       "appointmentReason"
+                     ]
+                   },
+                   "display": {
+                     "labelKey": "name",
+                     "valueKey": "id"
+                   },
+                   "saveAs": "specialtyId",
+                   "required": true
+                 },
+                 {
+                   "id": "collect_date",
+                   "type": "COLLECT",
+                   "slot": "date",
+                   "valueType": "DATE",
+                   "required": true,
+                   "prompt": "Which date would you prefer for your appointment?"
+                 },
+                 {
+                   "id": "find_doctors",
+                   "type": "TOOL",
+                   "tool": "find_available_doctors",
+                   "inputs": {
+                     "specialtyId": {
+                       "source": "SLOT",
+                       "key": "specialtyId"
+                     },
+                     "date": {
+                       "source": "SLOT",
+                       "key": "date"
+                     }
+                   },
+                   "saveAs": "doctors"
+                 },
+                 {
+                   "id": "select_doctor",
+                   "type": "SELECT",
+                   "mode": "CHOOSE",
+                   "options": {
+                     "source": "STEP_OUTPUT",
+                     "step": "find_doctors",
+                     "path": "doctors"
+                   },
+                   "display": {
+                     "labelKey": "name",
+                     "valueKey": "doctorId"
+                   },
+                   "saveAs": "doctorId",
+                   "required": true
+                 },
+                 {
+                   "id": "select_time",
+                   "type": "SELECT",
+                   "mode": "CHOOSE",
+                   "options": {
+                     "source": "STEP_OUTPUT",
+                     "step": "find_doctors",
+                     "path": "doctors"
+                   },
+                   "filter": {
+                     "field": "doctorId",
+                     "equals": {
+                       "source": "SLOT",
+                       "key": "doctorId"
+                     }
+                   },
+                   "childrenPath": "slots",
+                   "saveAs": "startTime",
+                   "required": true
+                 },
+                 {
+                   "id": "confirm_appointment",
+                   "type": "CONFIRM",
+                   "message": "Please confirm your appointment details before booking.",
+                   "summary": [
+                     "specialtyId",
+                     "date",
+                     "doctorId",
+                     "startTime",
+                     "appointmentReason"
+                   ]
+                 },
+                 {
+                   "id": "book_appointment",
+                   "type": "TOOL",
+                   "tool": "book_appointment",
+                   "requiresConfirmation": true,
+                   "inputs": {
+                     "doctorId": {
+                       "source": "SLOT",
+                       "key": "doctorId"
+                     },
+                     "date": {
+                       "source": "SLOT",
+                       "key": "date"
+                     },
+                     "startTime": {
+                       "source": "SLOT",
+                       "key": "startTime"
+                     },
+                     "reason": {
+                       "source": "SLOT",
+                       "key": "appointmentReason"
+                     }
+                   },
+                   "saveAs": "booking"
+                 },
+                 {
+                   "id": "booking_success",
+                   "type": "RESPOND",
+                   "message": "Your appointment has been successfully booked."
+                 }
+               ]
+             }
             """;
 }
