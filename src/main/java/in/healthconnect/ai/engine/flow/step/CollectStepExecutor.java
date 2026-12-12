@@ -9,6 +9,7 @@ import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.StepType;
 import in.healthconnect.ai.intent.flow.ValueType;
 import in.healthconnect.ai.support.DateResolver;
+import in.healthconnect.ai.support.TimeResolver;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,7 @@ public class CollectStepExecutor implements FlowStepExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(CollectStepExecutor.class);
     private final DateResolver dateResolver;
+    private final TimeResolver timeResolver;
 
     @Override
     public StepType supportedType() {
@@ -104,6 +106,7 @@ public class CollectStepExecutor implements FlowStepExecutor {
             case DECIMAL -> convertDecimal(raw);
             case BOOLEAN -> convertBoolean(raw);
             case DATE -> convertDate(raw);
+            case TIME -> convertTime(raw);
         };
     }
 
@@ -168,6 +171,18 @@ public class CollectStepExecutor implements FlowStepExecutor {
         } catch (Exception e) {
             return ConversionResult.invalid("I could not understand that date.");
         }
+    }
+
+    private ConversionResult convertTime(Object raw) {
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty()) {
+            return ConversionResult.invalid("Please provide a valid time.");
+        }
+        String normalized = timeResolver.resolve(text);
+        if (normalized == null || normalized.isBlank()) {
+            return ConversionResult.invalid("I could not understand that time.");
+        }
+        return ConversionResult.ok(normalized);
     }
 
     private record ConversionResult(boolean valid, Object value, String errorMessage) {

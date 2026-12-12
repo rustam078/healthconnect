@@ -59,7 +59,9 @@ public class InterpretationValidator {
                 }
                 Set<String> targetCollectSlots = collectSlotNamesForIntent(canonicalIntent, context);
                 Map<String, Object> filteredSlots = filterExtractedSlots(raw.extractedSlots(), targetCollectSlots);
-                yield ValidationOutcome.ok(new InterpretationResult(action, canonicalIntent, null, null, null, filteredSlots));
+                Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(canonicalIntent, context));
+                yield ValidationOutcome.ok(new InterpretationResult(
+                        action, canonicalIntent, null, null, null, filteredSlots, filteredMentions));
             }
             case SWITCH_INTENT -> {
                 if (activeIntent == null) {
@@ -74,7 +76,10 @@ public class InterpretationValidator {
                 }
                 Set<String> targetCollectSlots = collectSlotNamesForIntent(canonicalIntent, context);
                 Map<String, Object> filteredSlots = filterExtractedSlots(raw.extractedSlots(), targetCollectSlots);
-                yield ValidationOutcome.ok(new InterpretationResult(action, canonicalIntent, null, null, null, filteredSlots));
+                Map<String, Object> filteredMentions =
+                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(canonicalIntent, context));
+                yield ValidationOutcome.ok(new InterpretationResult(
+                        action, canonicalIntent, null, null, null, filteredSlots, filteredMentions));
             }
             case PROVIDE_INPUT -> {
                 String expectedSlot = blankToNull(context.expectedSlot());
@@ -162,10 +167,19 @@ public class InterpretationValidator {
     }
 
     private Set<String> collectSlotNamesForIntent(String canonicalIntent, InterpreterContext context) {
-        if (canonicalIntent == null || context.intentExtractableSlots() == null) {
+        return slotNames(context == null ? null : context.intentExtractableSlots(), canonicalIntent);
+    }
+
+    // SELECT hint slot names declared for an intent — the only keys a "mentions" value may use.
+    private Set<String> hintSlotNamesForIntent(String canonicalIntent, InterpreterContext context) {
+        return slotNames(context == null ? null : context.hintableSlots(), canonicalIntent);
+    }
+
+    private static Set<String> slotNames(Map<String, List<SlotDefinition>> slotsByIntent, String canonicalIntent) {
+        if (canonicalIntent == null || slotsByIntent == null) {
             return Set.of();
         }
-        List<SlotDefinition> defs = context.intentExtractableSlots().get(canonicalIntent);
+        List<SlotDefinition> defs = slotsByIntent.get(canonicalIntent);
         if (defs == null || defs.isEmpty()) {
             return Set.of();
         }

@@ -182,14 +182,15 @@ public final class AiPrompts {
     public static final String MESSAGE_INTERPRET = """
             You are a strict message interpreter for a hospital assistant.
             Analyze the user's latest message in the given context and return ONLY a valid JSON object
-            with ALL six fields present (no prose, no markdown, no code fences):
+            with ALL seven fields present (no prose, no markdown, no code fences):
             {
               "action": "<ONE_OF_THE_ALLOWED_ACTIONS>",
               "intent": "<INTENT_NAME_OR_NULL>",
               "slot": "<SLOT_NAME_OR_NULL>",
               "value": "<STRING_VALUE_OR_NULL>",
               "optionId": "<OPTION_ID_OR_NULL>",
-              "extractedSlots": {}
+              "extractedSlots": {},
+              "mentions": {}
             }
 
             ALLOWED ACTIONS:
@@ -212,7 +213,8 @@ public final class AiPrompts {
             - Never invent optionIds, intents, values, or slot names. Use ONLY values explicitly listed inside <CONTEXT_DATA>.
             - For START_INTENT or SWITCH_INTENT, only extract slots clearly stated by the user that appear in the SELECTED/TARGET intent's COLLECT slots; if that intent has no COLLECT slots, leave "extractedSlots": {}.
             - For ASK_QUESTION, always set "value": null.
-            - Always include all 6 JSON keys.
+            - "mentions": for START_INTENT or SWITCH_INTENT only, if the user also names a value for one of that intent's HINT slots (chosen from a list later, e.g. a specialty, doctor, or time), copy their raw words into "mentions" keyed by that exact HINT slot name. Use the user's free text verbatim (do not resolve to an id). Leave "mentions": {} otherwise.
+            - Always include all 7 JSON keys.
 
             <CONTEXT_DATA>
             ACTIVE_INTENT: {activeIntent}

@@ -29,7 +29,8 @@ public record InterpreterContext(
         Set<String> declaredSlots,
         Map<String, List<SlotDefinition>> intentExtractableSlots,
         Map<String, Object> collectedSlots,
-        List<ChatTurn> recentHistory
+        List<ChatTurn> recentHistory,
+        Map<String, List<SlotDefinition>> hintableSlots
 ) {
     public InterpreterContext {
         availableOptions = availableOptions == null ? List.of() : List.copyOf(availableOptions);
@@ -38,6 +39,29 @@ public record InterpreterContext(
         intentExtractableSlots = copyIntentSlots(intentExtractableSlots);
         collectedSlots = copyNonNullEntries(collectedSlots);
         recentHistory = recentHistory == null ? List.of() : List.copyOf(recentHistory);
+        hintableSlots = copyIntentSlots(hintableSlots);
+    }
+
+    // Back-compat constructor (pre-hintableSlots): defaults SELECT hint slots to none.
+    public InterpreterContext(
+            String activeIntent,
+            String currentStepId,
+            StepType currentStepType,
+            String expectedSlot,
+            List<OptionItem> availableOptions,
+            OptionItem pendingSuggestion,
+            boolean confirmationPending,
+            List<IntentInfo> allowedIntents,
+            Set<String> declaredSlots,
+            Map<String, List<SlotDefinition>> intentExtractableSlots,
+            Map<String, Object> collectedSlots,
+            List<ChatTurn> recentHistory
+    ) {
+        this(
+                activeIntent, currentStepId, currentStepType, expectedSlot, availableOptions,
+                pendingSuggestion, confirmationPending, allowedIntents, declaredSlots,
+                intentExtractableSlots, collectedSlots, recentHistory, Map.of()
+        );
     }
 
     public InterpreterContext(

@@ -35,6 +35,7 @@ import in.healthconnect.ai.intent.flow.FlowDefinitionValidator;
 import in.healthconnect.ai.intent.repository.AiIntentFlowRepository;
 import in.healthconnect.ai.intent.repository.AiIntentRepository;
 import in.healthconnect.ai.support.DateResolver;
+import in.healthconnect.ai.support.TimeResolver;
 import in.healthconnect.ai.tool.dto.ToolResult;
 import in.healthconnect.portal.CurrentUserProvider;
 import in.healthconnect.security.entity.User;
@@ -249,7 +250,7 @@ class AssistantControllerTest {
                     stateService,
                     llm,
                     List.of(
-                            new CollectStepExecutor(new DateResolver()),
+                            new CollectStepExecutor(new DateResolver(), new TimeResolver()),
                             new SelectStepExecutor(toolPort, llm),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),

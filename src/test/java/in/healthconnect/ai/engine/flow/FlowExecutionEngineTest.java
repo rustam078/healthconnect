@@ -26,6 +26,7 @@ import in.healthconnect.ai.intent.flow.FlowDefinitionValidator;
 import in.healthconnect.ai.intent.repository.AiIntentFlowRepository;
 import in.healthconnect.ai.intent.repository.AiIntentRepository;
 import in.healthconnect.ai.support.DateResolver;
+import in.healthconnect.ai.support.TimeResolver;
 import in.healthconnect.ai.tool.dto.ToolResult;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -255,7 +256,7 @@ class FlowExecutionEngineTest {
                     stateService,
                     stubLlm,
                     List.of(
-                            new CollectStepExecutor(new DateResolver()),
+                            new CollectStepExecutor(new DateResolver(), new TimeResolver()),
                             new SelectStepExecutor(toolPort, stubLlm),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),

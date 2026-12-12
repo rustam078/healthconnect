@@ -54,6 +54,35 @@ class InterpretationValidatorTest {
         );
     }
 
+    private InterpreterContext idleContextWithHints(
+            Map<String, List<SlotDefinition>> collectSlots, Map<String, List<SlotDefinition>> hintSlots) {
+        return new InterpreterContext(
+                null, null, null, null, List.of(), null, false,
+                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")),
+                Set.of(), collectSlots, Map.of(), List.of(), hintSlots
+        );
+    }
+
+    @Test
+    void keepsOnlyDeclaredHintSlotsInMentionsOnStartIntent() {
+        Map<String, List<SlotDefinition>> hintSlots = Map.of(
+                "BOOK_APPOINTMENT", List.of(
+                        new SlotDefinition("specialtyId", ValueType.STRING),
+                        new SlotDefinition("startTime", ValueType.TIME)));
+        InterpretationResult raw = new InterpretationResult(
+                InterpretationAction.START_INTENT, "BOOK_APPOINTMENT", null, null, null,
+                Map.of("appointmentReason", "stomach pain"),
+                Map.of("specialtyId", "cardiology", "startTime", "11am", "bogusField", "x"));
+
+        InterpretationResult result = validator.validate(
+                raw, idleContextWithHints(defaultIntentCollectSlots(), hintSlots));
+
+        assertThat(result.extractedSlots()).containsExactlyEntriesOf(Map.of("appointmentReason", "stomach pain"));
+        assertThat(result.mentions()).containsExactlyInAnyOrderEntriesOf(
+                Map.of("specialtyId", "cardiology", "startTime", "11am"));
+    }
+
     private InterpreterContext activeBookContext(
             StepType stepType,
             String expectedSlot,

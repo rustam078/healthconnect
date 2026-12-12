@@ -24,6 +24,7 @@ import in.healthconnect.ai.intent.flow.StepType;
 import in.healthconnect.ai.intent.flow.ValueSource;
 import in.healthconnect.ai.intent.flow.ValueType;
 import in.healthconnect.ai.support.DateResolver;
+import in.healthconnect.ai.support.TimeResolver;
 import in.healthconnect.ai.tool.dto.ToolResult;
 import org.junit.jupiter.api.Test;
 
@@ -57,7 +58,7 @@ class FlowStepExecutorsTest {
 
     @Test
     void collectHandlesValidInvalidMissingOptionalAndDateConversion() {
-        CollectStepExecutor collect = new CollectStepExecutor(new DateResolver());
+        CollectStepExecutor collect = new CollectStepExecutor(new DateResolver(), new TimeResolver());
 
         // Missing required slot -> WAIT_INPUT
         FlowStep reqAge = collectStep("s1", "age", ValueType.INTEGER, true, "Enter age");
@@ -97,6 +98,13 @@ class FlowStepExecutorsTest {
                 InterpretationAction.PROVIDE_INPUT, "BOOK_APPOINTMENT", "date", "today", null, Map.of()));
         assertThat(collect.execute(ctx, dateStep).status()).isEqualTo(Status.CONTINUE);
         assertThat(ctx.getCollectedSlots().get("date")).isEqualTo(LocalDate.now().toString());
+
+        // TIME normalization (12h -> canonical 24h)
+        FlowStep timeStep = collectStep("s_time", "startTime", ValueType.TIME, true, "Time?");
+        ctx.setInterpretation(new InterpretationResult(
+                InterpretationAction.PROVIDE_INPUT, "BOOK_APPOINTMENT", "startTime", "2pm", null, Map.of()));
+        assertThat(collect.execute(ctx, timeStep).status()).isEqualTo(Status.CONTINUE);
+        assertThat(ctx.getCollectedSlots().get("startTime")).isEqualTo("14:00");
 
         // Optional slot without prompt -> skipped cleanly
         FlowStep optionalStep = collectStep("s_opt", "notes", ValueType.STRING, false, null);

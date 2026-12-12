@@ -176,7 +176,8 @@ class MessageInterpreterTest {
         assertThat(result.extractedSlots()).containsExactlyInAnyOrderEntriesOf(
                 Map.of("appointmentReason", "headache", "date", "today"));
         assertThat(llmService.lastSystemPrompt).contains("appointmentReason (STRING), date (DATE)");
-        assertThat(llmService.lastSystemPrompt).doesNotContain("specialtyId");
+        // SELECT saveAs fields are now surfaced as HINT slots (so the user can name them up front).
+        assertThat(llmService.lastSystemPrompt).contains("HINT slots:").contains("specialtyId");
         assertThat(llmService.lastSystemPrompt).doesNotContain("find_available_doctors");
     }
 

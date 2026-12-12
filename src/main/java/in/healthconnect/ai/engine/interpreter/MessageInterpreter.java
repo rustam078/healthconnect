@@ -95,7 +95,7 @@ public class MessageInterpreter {
         String allowedIntents = context.allowedIntents().isEmpty()
                 ? "(none)"
                 : context.allowedIntents().stream()
-                .map(i -> formatIntentWithCollectSlots(i, context.intentExtractableSlots().get(i.name())))
+                .map(i -> formatIntentWithCollectSlots(i, context.intentExtractableSlots().get(i.name()), context.hintableSlots().get(i.name())))
                 .collect(Collectors.joining("\n"));
 
         String pendingSuggestion = context.pendingSuggestion() == null
@@ -126,15 +126,20 @@ public class MessageInterpreter {
                 .replace("{declaredSlots}", declaredSlots);
     }
 
-    private String formatIntentWithCollectSlots(IntentInfo intent, List<SlotDefinition> collectSlots) {
+    private String formatIntentWithCollectSlots(
+            IntentInfo intent, List<SlotDefinition> collectSlots, List<SlotDefinition> hintSlots) {
         String base = "- " + sanitize(intent.name()) + ": " + sanitize(intent.description());
-        if (collectSlots == null || collectSlots.isEmpty()) {
-            return base + " | COLLECT slots: (none)";
+        return base + " | COLLECT slots: " + summarizeSlots(collectSlots)
+                + " | HINT slots: " + summarizeSlots(hintSlots);
+    }
+
+    private String summarizeSlots(List<SlotDefinition> slots) {
+        if (slots == null || slots.isEmpty()) {
+            return "(none)";
         }
-        String slotSummary = collectSlots.stream()
+        return slots.stream()
                 .map(s -> sanitize(s.name()) + (s.valueType() == null ? "" : " (" + s.valueType().name() + ")"))
                 .collect(Collectors.joining(", "));
-        return base + " | COLLECT slots: " + slotSummary;
     }
 
     private ParseOutcome parseJson(String rawReply) {
@@ -171,7 +176,13 @@ public class MessageInterpreter {
             }
             Map<String, Object> extractedSlots = objectMapper.convertValue(slotsNode, MAP_TYPE);
 
-            return new ParseOutcome(new InterpretationResult(action, intent, slot, value, optionId, extractedSlots), null);
+            JsonNode mentionsNode = root.get("mentions");
+            Map<String, Object> mentions = (mentionsNode != null && mentionsNode.isObject())
+                    ? objectMapper.convertValue(mentionsNode, MAP_TYPE)
+                    : Map.of();
+
+            return new ParseOutcome(
+                    new InterpretationResult(action, intent, slot, value, optionId, extractedSlots, mentions), null);
         } catch (IllegalArgumentException e) {
             log.warn("[INTERPRETER] invalid JSON field value from LLM: {}", e.getMessage());
             return new ParseOutcome(null, "Invalid JSON field value from LLM");

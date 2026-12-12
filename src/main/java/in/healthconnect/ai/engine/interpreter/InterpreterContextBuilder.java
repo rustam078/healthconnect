@@ -98,8 +98,9 @@ public class InterpreterContextBuilder {
         List<AiIntent> enabledIntents = intentRepository.findByEnabledTrueOrderByIdAsc();
         List<IntentInfo> allowedIntents = new ArrayList<>();
         Map<String, List<SlotDefinition>> intentExtractableSlots = new LinkedHashMap<>();
+        Map<String, List<SlotDefinition>> hintableSlots = new LinkedHashMap<>();
 
-        resolveCandidateIntentsAndSlots(enabledIntents, allowedIntents, intentExtractableSlots);
+        resolveCandidateIntentsAndSlots(enabledIntents, allowedIntents, intentExtractableSlots, hintableSlots);
 
         StepType currentStepType = null;
         String expectedSlot = null;
@@ -134,14 +135,16 @@ public class InterpreterContextBuilder {
                 activeFlowStateKeys,
                 intentExtractableSlots,
                 collectedSlots,
-                recentHistory
+                recentHistory,
+                hintableSlots
         );
     }
 
     private void resolveCandidateIntentsAndSlots(
             List<AiIntent> enabledIntents,
             List<IntentInfo> allowedIntents,
-            Map<String, List<SlotDefinition>> intentExtractableSlots
+            Map<String, List<SlotDefinition>> intentExtractableSlots,
+            Map<String, List<SlotDefinition>> hintableSlots
     ) {
         if (enabledIntents == null || enabledIntents.isEmpty()) {
             return;
@@ -168,6 +171,7 @@ public class InterpreterContextBuilder {
             if (CATCH_ALL_INTENT.equalsIgnoreCase(intentName)) {
                 allowedIntents.add(new IntentInfo(intentName, intent.getDescription()));
                 intentExtractableSlots.put(intentName, List.of());
+                hintableSlots.put(intentName, List.of());
                 continue;
             }
 
@@ -184,7 +188,20 @@ public class InterpreterContextBuilder {
 
             allowedIntents.add(new IntentInfo(intentName, intent.getDescription()));
             intentExtractableSlots.put(intentName, extractCollectSlots(definition));
+            hintableSlots.put(intentName, extractHintableSlots(definition));
         }
+    }
+
+    // SELECT steps' saveAs fields: values the user may name up front but that are chosen from a list later.
+    private List<SlotDefinition> extractHintableSlots(FlowDefinition definition) {
+        Map<String, SlotDefinition> uniqueSlots = new LinkedHashMap<>();
+        for (FlowStep step : definition.steps()) {
+            if (step.type() == StepType.SELECT && step.saveAs() != null && !step.saveAs().isBlank()) {
+                String slotName = step.saveAs().trim();
+                uniqueSlots.putIfAbsent(slotName, new SlotDefinition(slotName, step.valueType()));
+            }
+        }
+        return new ArrayList<>(uniqueSlots.values());
     }
 
     private FlowDefinition validateFlowDefinition(String intentName, AiIntentFlow activeFlow) {
