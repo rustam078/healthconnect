@@ -86,6 +86,15 @@ public class ConversationStore {
         return conversations.findByUserRefOrderByUpdatedAtDesc(userRef);
     }
 
+    // Read-only ownership-checked lookup for an existing conversation session.
+    public java.util.Optional<AiConversation> findOwned(String sessionId, String userRef) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return conversations.findBySessionId(sessionId)
+                .filter(c -> Objects.equals(c.getUserRef(), userRef));
+    }
+
     // The chat to show for a session: USER + ASSISTANT turns only (TOOL rows are internal). Only the
     // conversation's owner may read it - another user gets 403.
     public List<AiConversationMessage> displayMessages(String sessionId, String userRef) {

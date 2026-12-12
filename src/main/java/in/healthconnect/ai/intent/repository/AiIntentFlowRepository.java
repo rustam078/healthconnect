@@ -3,6 +3,7 @@ import in.healthconnect.ai.intent.entity.AiIntentFlow;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -12,4 +13,8 @@ public interface AiIntentFlowRepository extends JpaRepository<AiIntentFlow, Inte
     List<AiIntentFlow> findByIntent_IdOrderByVersionDesc(Integer intentId);
 
     Optional<AiIntentFlow> findFirstByIntent_IdAndActiveTrueOrderByVersionDesc(Integer intentId);
+
+    List<AiIntentFlow> findByIntent_IdInAndActiveTrueOrderByVersionDesc(Collection<Integer> intentIds);
+
+    Optional<AiIntentFlow> findFirstByIntent_NameAndVersionOrderByIdDesc(String intentName, Integer version);
 }
