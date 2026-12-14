@@ -13,6 +13,7 @@ public record InterpreterDebugView(
         InterpretationAction action,
         String intent,
         Map<String, Object> extractedSlots,
+        Map<String, Object> mentions,
         List<String> allowedIntents,
         List<SlotInfo> declaredSlots,
         String optionId,

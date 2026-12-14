@@ -94,19 +94,29 @@ public class InterpretationValidator {
                             "PROVIDE_INPUT requires a COLLECT step matching the expected slot and non-blank value");
                 }
                 Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
-                yield ValidationOutcome.ok(new InterpretationResult(action, activeIntent, expectedSlot, value, null, filteredSlots));
+                Map<String, Object> filteredMentions =
+                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
+                yield ValidationOutcome.ok(new InterpretationResult(
+                        action, activeIntent, expectedSlot, value, null, filteredSlots, filteredMentions));
             }
             case CHANGE_VALUE -> {
+                // A null value is allowed: it means "re-open this slot" (show the options / ask again).
+                // The slot must already be set, OR be the SELECT step we are on now — so "show me other
+                // doctors" / "change the doctor" works even before a doctor has been picked.
+                boolean targetsActiveSelect = context.currentStepType() == StepType.SELECT
+                        && slot != null && slot.equals(blankToNull(context.expectedSlot()));
                 if (activeIntent == null
                         || slot == null
-                        || !isCollectSlot(slot, activeIntent, context)
-                        || !context.collectedSlots().containsKey(slot)
-                        || value == null) {
+                        || !isChangeableSlot(slot, activeIntent, context)
+                        || (!context.collectedSlots().containsKey(slot) && !targetsActiveSelect)) {
                     yield ValidationOutcome.invalid(
-                            "CHANGE_VALUE must target a previously collected patient-input COLLECT slot with non-blank value");
+                            "CHANGE_VALUE must target a previously set slot (COLLECT or SELECT)");
                 }
                 Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
-                yield ValidationOutcome.ok(new InterpretationResult(action, activeIntent, slot, value, null, filteredSlots));
+                Map<String, Object> filteredMentions =
+                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
+                yield ValidationOutcome.ok(new InterpretationResult(
+                        action, activeIntent, slot, value, null, filteredSlots, filteredMentions));
             }
             case SELECT_OPTION -> {
                 if (context.currentStepType() != StepType.SELECT) {
@@ -117,13 +127,16 @@ public class InterpretationValidator {
                     yield ValidationOutcome.invalid("Selected optionId is not in available options");
                 }
                 Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
+                Map<String, Object> filteredMentions =
+                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
                 yield ValidationOutcome.ok(new InterpretationResult(
                         action,
                         activeIntent,
                         blankToNull(context.expectedSlot()),
                         null,
                         matchedOptionId,
-                        filteredSlots
+                        filteredSlots,
+                        filteredMentions
                 ));
             }
             case ACCEPT_SUGGESTION, REJECT_SUGGESTION -> {
@@ -132,13 +145,19 @@ public class InterpretationValidator {
                 if (serverSuggestionId == null) {
                     yield ValidationOutcome.invalid("No pending suggestion exists to accept or reject");
                 }
+                // Values named alongside the accept/reject (e.g. "ok, book it for tomorrow at 10am") are
+                // kept: a COLLECT value (date) as an extracted slot, a SELECT value (time) as a hint.
+                Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
+                Map<String, Object> filteredMentions =
+                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
                 yield ValidationOutcome.ok(new InterpretationResult(
                         action,
                         activeIntent,
                         blankToNull(context.expectedSlot()),
                         null,
                         serverSuggestionId,
-                        Map.of()
+                        filteredSlots,
+                        filteredMentions
                 ));
             }
             case CONFIRM_ACTION, DECLINE_ACTION -> {
@@ -216,12 +235,26 @@ public class InterpretationValidator {
         if (optionId == null) {
             return null;
         }
-        for (OptionItem option : context.availableOptions()) {
-            if (option.id() != null && option.id().equals(optionId)) {
+        String trimmed = optionId.trim();
+        List<OptionItem> options = context.availableOptions();
+        if (options == null) {
+            return null;
+        }
+        for (OptionItem option : options) {
+            if (option.id() != null && option.id().equals(trimmed)) {
                 return option.id();
             }
         }
-        return null;
+        // A lone display letter (A, B, C ...) selects by position, matching how options are listed to the user.
+        if (trimmed.length() == 1 && Character.isLetter(trimmed.charAt(0))) {
+            int index = Character.toUpperCase(trimmed.charAt(0)) - 'A';
+            if (index >= 0 && index < options.size()) {
+                return options.get(index).id();
+            }
+        }
+        // Not an exact id or letter: pass the user's reference through so the step executor can resolve it
+        // deterministically (e.g. "2pm" -> "14:00" via the option matcher) or re-prompt if truly unknown.
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private boolean isDeclaredSlot(String slot, Set<String> declaredSlots) {
@@ -236,6 +269,12 @@ public class InterpretationValidator {
             return collectSlotNamesForIntent(activeIntent, context).contains(slot);
         }
         return true;
+    }
+
+    // A slot the user may revise: a COLLECT input, or a SELECT (hint) slot they already chose.
+    private boolean isChangeableSlot(String slot, String activeIntent, InterpreterContext context) {
+        return isCollectSlot(slot, activeIntent, context)
+                || hintSlotNamesForIntent(activeIntent, context).contains(slot);
     }
 
     private Map<String, Object> filterExtractedSlots(Map<String, Object> extracted, Set<String> allowedSlots) {

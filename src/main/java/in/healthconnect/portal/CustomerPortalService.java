@@ -65,7 +65,8 @@ public class CustomerPortalService {
             if (!slots.isEmpty()) {
                 result.add(new AvailableDoctorResponse(doctor.getId(),
                         doctor.getFirstName() + " " + doctor.getLastName(),
-                        doctor.getQualification(), specialtyId, doctor.getConsultationFee(), slots,
+                        doctor.getQualification(), doctor.getExperienceYears(), specialtyId,
+                        doctor.getConsultationFee(), slots,
                         occupiedSlotsFor(doctor.getId(), day, slots)));
             }
         }

@@ -20,7 +20,7 @@ public class TimeResolver {
     private final ModelGateway modelGateway;
 
     private static final Pattern AM_PM = Pattern.compile("^(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)$");
-    private static final Pattern HOUR_MINUTE = Pattern.compile("^(\\d{1,2})[:.](\\d{2})$");
+    private static final Pattern HOUR_MINUTE = Pattern.compile("^(\\d{1,2})[:.](\\d{2})(?:[:.]\\d{2})?$");
     private static final Pattern MILITARY = Pattern.compile("^(\\d{3,4})$");
     private static final Pattern BARE_HOUR = Pattern.compile("^(\\d{1,2})$");
 

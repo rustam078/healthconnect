@@ -58,6 +58,7 @@ public class AiToolDataInitializer implements CommandLineRunner {
                   "doctorId":{"type":"integer"},
                   "name":{"type":"string"},
                   "qualification":{"type":"string"},
+                  "experienceYears":{"type":"integer"},
                   "consultationFee":{"type":"number"},
                   "slots":{"type":"array","items":{"type":"string"}},
                   "occupiedSlots":{"type":"array","items":{"type":"string"}}}}}""");

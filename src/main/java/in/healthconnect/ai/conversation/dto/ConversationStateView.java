@@ -27,7 +27,8 @@ public record ConversationStateView(
         Map<String, Object> pendingConfirmation,
         FlowExecutionStatus status,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Map<String, Object> hints
 ) {
     public ConversationStateView(
             Integer id,
@@ -62,7 +63,8 @@ public record ConversationStateView(
                 pendingConfirmation,
                 status,
                 createdAt,
-                updatedAt
+                updatedAt,
+                Map.of()
         );
     }
 }

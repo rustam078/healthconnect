@@ -147,7 +147,21 @@ public record InterpreterContext(
         return Collections.unmodifiableMap(copy);
     }
 
-    public record OptionItem(String id, String label) {
+    // label is what the user sees (may be a display template); matchText is what a typed/hinted value is
+    // matched against (the plain name), so a custom label template does not break option matching.
+    public record OptionItem(String id, String label, Map<String, Object> info, String matchText) {
+        public OptionItem {
+            info = info == null ? Map.of() : info;
+            matchText = (matchText == null || matchText.isBlank()) ? label : matchText;
+        }
+
+        public OptionItem(String id, String label) {
+            this(id, label, Map.of(), label);
+        }
+
+        public OptionItem(String id, String label, Map<String, Object> info) {
+            this(id, label, info, label);
+        }
     }
 
     public record IntentInfo(String name, String description) {

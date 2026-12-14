@@ -81,6 +81,10 @@ public class AiConversationState extends BaseEntity {
     @Column(name = "collected_slots_json", columnDefinition = "TEXT")
     private String collectedSlotsJson;
 
+    // Soft free-text values the user named up front for SELECT slots, pending resolution to a real id.
+    @Column(name = "hints_json", columnDefinition = "TEXT")
+    private String hintsJson;
+
     @Column(name = "step_outputs_json", columnDefinition = "TEXT")
     private String stepOutputsJson;
 

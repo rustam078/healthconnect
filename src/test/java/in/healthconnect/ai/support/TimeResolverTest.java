@@ -25,6 +25,8 @@ class TimeResolverTest {
         assertThat(resolver.resolve("1400")).isEqualTo("14:00");
         assertThat(resolver.resolve("930")).isEqualTo("09:30");
         assertThat(resolver.resolve("14")).isEqualTo("14:00");
+        assertThat(resolver.resolve("11:00:00")).isEqualTo("11:00");  // HH:mm:ss (DB slot format)
+        assertThat(resolver.resolve("14:30:00")).isEqualTo("14:30");
     }
 
     @Test

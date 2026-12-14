@@ -12,7 +12,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -54,12 +58,15 @@ public class ConfirmStepExecutor implements FlowStepExecutor {
         }
 
         Map<String, Object> summaryMap = new LinkedHashMap<>();
+        StringBuilder lines = new StringBuilder();
         if (step.summary() != null) {
             for (String key : step.summary()) {
-                Object value = context.getCollectedSlots().get(key);
-                if (value != null) {
-                    summaryMap.put(key, value);
+                if (context.getCollectedSlots().get(key) == null) {
+                    continue;
                 }
+                String shown = displayText(context.displayValue(key));
+                summaryMap.put(fieldLabel(key), shown);
+                lines.append("\n- **").append(fieldLabel(key)).append(":** ").append(shown);
             }
         }
 
@@ -67,14 +74,61 @@ public class ConfirmStepExecutor implements FlowStepExecutor {
                 ? Placeholders.fill(step.message(), context.getCollectedSlots())
                 : "Please confirm the details below before proceeding:";
 
-        StringBuilder sb = new StringBuilder(header);
-        summaryMap.forEach((k, v) -> sb.append("\n- **").append(k).append(":** ").append(v));
-        sb.append("\n\nReply **yes** to confirm or **no** to decline.");
+        StringBuilder sb = new StringBuilder(header).append(lines)
+                .append("\n\nReply **yes** to confirm or **no** to decline.");
 
         context.setConfirmationPending(true);
         context.setPendingConfirmation(summaryMap);
         context.setConfirmationGrantedForTurn(false);
         log.info("[STEP:CONFIRM] step={} awaiting confirmation summaryKeys={}", step.id(), summaryMap.keySet());
         return StepExecutionResult.waitConfirmation(sb.toString());
+    }
+
+    // Turn a slot key into a human label: drop a trailing "Id", split camelCase, capitalise ("startTime" -> "Start Time").
+    private String fieldLabel(String key) {
+        String base = key.replaceAll("(?i)id$", "");
+        String spaced = base.replaceAll("([a-z0-9])([A-Z])", "$1 $2").trim();
+        if (spaced.isEmpty()) {
+            return key;
+        }
+        return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
+    }
+
+    // Prettify machine values for display only: 24-hour time -> 12-hour, ISO date -> readable; others untouched.
+    private String displayText(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String s = String.valueOf(value).trim();
+        String time = formatTime(s);
+        if (time != null) {
+            return time;
+        }
+        String date = formatDate(s);
+        return date != null ? date : s;
+    }
+
+    private String formatTime(String s) {
+        if (!s.matches("\\d{1,2}:\\d{2}(:\\d{2})?")) {
+            return null;
+        }
+        String[] parts = s.split(":");
+        try {
+            return LocalTime.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]))
+                    .format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String formatDate(String s) {
+        if (!s.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(s).format(DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH));
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

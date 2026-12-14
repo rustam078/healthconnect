@@ -236,6 +236,10 @@ public class InterpreterContextBuilder {
         if (step.type() == StepType.COLLECT && step.slot() != null && !step.slot().isBlank()) {
             return step.slot().trim();
         }
+        // A SELECT step is "expecting" its saveAs slot, so a change/reset request can target it before it is chosen.
+        if (step.type() == StepType.SELECT && step.saveAs() != null && !step.saveAs().isBlank()) {
+            return step.saveAs().trim();
+        }
         return null;
     }
 }

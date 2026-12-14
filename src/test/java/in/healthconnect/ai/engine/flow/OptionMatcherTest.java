@@ -26,11 +26,30 @@ class OptionMatcherTest {
             new OptionItem("7", "General Medicine"));
 
     @Test
+    void matchesAgainstMatchTextNotTheDisplayLabel() {
+        List<OptionItem> doctors = List.of(
+                new OptionItem("1", "DR Rahul Sharma - MBBS, MD", java.util.Map.of(), "Rahul Sharma"),
+                new OptionItem("2", "DR Rustam Ali - MBBS", java.util.Map.of(), "Rustam Ali"));
+        MatchResult r = matcher.match("Rustam Ali", doctors, ValueType.STRING);
+        assertThat(r.outcome()).isEqualTo(MatchResult.Outcome.EXACT);
+        assertThat(r.option().id()).isEqualTo("2");
+    }
+
+    @Test
     void matchesTimeAcrossFormatsExactOnly() {
         assertThat(matcher.match("2pm", times, ValueType.TIME).option().id()).isEqualTo("14:00");
         assertThat(matcher.match("14:00", times, ValueType.TIME).option().id()).isEqualTo("14:00");
         // 11:00 is not offered; a one-char-near time must NOT fuzzy-match a different slot.
         assertThat(matcher.match("11am", times, ValueType.TIME).outcome()).isEqualTo(MatchResult.Outcome.NONE);
+    }
+
+    @Test
+    void matchesTimeHintAgainstSecondsFormattedDbSlots() {
+        List<OptionItem> slots = List.of(
+                new OptionItem("11:00:00", "11:00:00"),
+                new OptionItem("14:30:00", "14:30:00"));
+        assertThat(matcher.match("11am", slots, ValueType.TIME).option().id()).isEqualTo("11:00:00");
+        assertThat(matcher.match("2:30pm", slots, ValueType.TIME).option().id()).isEqualTo("14:30:00");
     }
 
     @Test

@@ -14,6 +14,7 @@ import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.flow.step.CollectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ConfirmStepExecutor;
 import in.healthconnect.ai.engine.flow.step.RespondStepExecutor;
+import in.healthconnect.ai.engine.flow.OptionMatcher;
 import in.healthconnect.ai.engine.flow.step.SelectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ToolStepExecutor;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
@@ -257,7 +258,8 @@ class FlowExecutionEngineTest {
                     stubLlm,
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
-                            new SelectStepExecutor(toolPort, stubLlm),
+                            new SelectStepExecutor(toolPort, stubLlm,
+                                    new OptionMatcher(new TimeResolver(), new DateResolver())),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),
                             new RespondStepExecutor()

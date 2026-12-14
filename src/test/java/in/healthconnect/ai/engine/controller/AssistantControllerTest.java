@@ -21,6 +21,7 @@ import in.healthconnect.ai.engine.flow.ToolExecutionPort;
 import in.healthconnect.ai.engine.flow.step.CollectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ConfirmStepExecutor;
 import in.healthconnect.ai.engine.flow.step.RespondStepExecutor;
+import in.healthconnect.ai.engine.flow.OptionMatcher;
 import in.healthconnect.ai.engine.flow.step.SelectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ToolStepExecutor;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
@@ -251,7 +252,8 @@ class AssistantControllerTest {
                     llm,
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
-                            new SelectStepExecutor(toolPort, llm),
+                            new SelectStepExecutor(toolPort, llm,
+                                    new OptionMatcher(new TimeResolver(), new DateResolver())),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),
                             new RespondStepExecutor()

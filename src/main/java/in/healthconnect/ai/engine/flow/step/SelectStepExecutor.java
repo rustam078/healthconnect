@@ -3,6 +3,8 @@ package in.healthconnect.ai.engine.flow.step;
 import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.flow.FlowExecutionContext;
 import in.healthconnect.ai.engine.flow.FlowStepExecutor;
+import in.healthconnect.ai.engine.flow.OptionMatcher;
+import in.healthconnect.ai.engine.flow.OptionMatcher.MatchResult;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
 import in.healthconnect.ai.engine.flow.ToolExecutionPort;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
@@ -11,7 +13,9 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
 import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.flow.DisplayConfig;
+import in.healthconnect.ai.intent.flow.DataReference;
 import in.healthconnect.ai.intent.flow.FilterConfig;
+import in.healthconnect.ai.intent.flow.ValueSource;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.OptionSource;
 import in.healthconnect.ai.intent.flow.OptionsConfig;
@@ -24,9 +28,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -38,8 +46,10 @@ import java.util.stream.Collectors;
 public class SelectStepExecutor implements FlowStepExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(SelectStepExecutor.class);
+    private static final Pattern TEMPLATE_FIELD = Pattern.compile("\\{([^}]+)\\}");
     private final ToolExecutionPort toolExecutionPort;
     private final LlmService llmService;
+    private final OptionMatcher optionMatcher;
 
     @Override
     public StepType supportedType() {
@@ -76,13 +86,25 @@ public class SelectStepExecutor implements FlowStepExecutor {
             );
         }
         if (options.isEmpty()) {
-            return StepExecutionResult.failed(
-                    "No available options were found for your request.",
-                    "Empty options for SELECT step: " + step.id()
-            );
+            return handleEmptyOptions(context, step);
         }
 
         context.setAvailableOptions(options);
+
+        if (interp != null && interp.action() == InterpretationAction.ASK_QUESTION) {
+            context.consumeTurnInterpretation();
+            return answerQuestion(context, step, options);
+        }
+
+        StepExecutionResult fromHint = tryResolveHint(context, step, options);
+        if (fromHint != null) {
+            return fromHint;
+        }
+
+        StepExecutionResult kept = tryKeepExistingValue(context, step, options);
+        if (kept != null) {
+            return kept;
+        }
 
         if (step.mode() == SelectMode.SUGGEST && !context.isSuggestionRejectedForTurn()) {
             OptionItem suggested = recommendOption(context, step, options);
@@ -99,16 +121,95 @@ public class SelectStepExecutor implements FlowStepExecutor {
 
         context.setPendingSuggestion(null);
         log.info("[STEP:SELECT] step={} mode=CHOOSE options={}", step.id(), options.size());
-        return StepExecutionResult.waitInput(formatChoosePrompt(step, options));
+        String note = context.getAvailabilityNote();
+        String lead = (note != null && !note.isBlank()) ? "These are available at " + note + ". " : "";
+        return StepExecutionResult.waitInput(lead + formatChoosePrompt(step, options));
+    }
+
+    // Use an up-front hint for this slot: auto-pick an exact match, narrow an ambiguous one, or re-ask
+    // when the named value is not available. Returns null when there is no usable hint (fall back to normal).
+    private StepExecutionResult tryResolveHint(FlowExecutionContext context, FlowStep step, List<OptionItem> options) {
+        Object raw = context.peekHint(step.saveAs());
+        if (raw == null || String.valueOf(raw).isBlank()) {
+            return null;
+        }
+        String hintValue = String.valueOf(raw).trim();
+        MatchResult match = optionMatcher.match(hintValue, options, step.valueType());
+        return switch (match.outcome()) {
+            case EXACT -> {
+                applySelection(context, step, match.option());
+                log.info("[STEP:SELECT] step={} hint='{}' resolved to {}", step.id(), hintValue, match.option().id());
+                yield StepExecutionResult.nextStep();
+            }
+            case AMBIGUOUS -> {
+                context.consumeHint(step.saveAs());
+                context.setAvailableOptions(match.candidates());
+                yield StepExecutionResult.waitInput(
+                        "I found a few matches for \"" + hintValue + "\". " + formatChoosePrompt(step, match.candidates()));
+            }
+            // Not available now: keep the preference (do not consume) so a later change that makes it
+            // available can honour it; an explicit pick will clear it via applySelection.
+            case NONE -> {
+                String note = context.getAvailabilityNote();
+                String lead = (note != null && !note.isBlank())
+                        ? "\"" + hintValue + "\" is not available at " + note + ". "
+                        : "\"" + hintValue + "\" isn't available" + contextLabel(context, step) + ". ";
+                yield StepExecutionResult.waitInput(lead + formatChoosePrompt(step, options));
+            }
+        };
+    }
+
+    // On a re-run (e.g. after an earlier choice changed), keep a previously chosen value if it is still
+    // among the current options; otherwise drop the now-stale value so the step asks again. Returns null
+    // when there is nothing to keep (first visit) or the value was dropped — both fall through to the ask.
+    private StepExecutionResult tryKeepExistingValue(FlowExecutionContext context, FlowStep step, List<OptionItem> options) {
+        Object existing = context.getCollectedSlots().get(step.saveAs());
+        if (existing == null) {
+            return null;
+        }
+        MatchResult match = optionMatcher.match(String.valueOf(existing), options, step.valueType());
+        if (match.outcome() == MatchResult.Outcome.EXACT) {
+            applySelection(context, step, match.option());
+            log.info("[STEP:SELECT] step={} kept {}={} (still available)", step.id(), step.saveAs(), existing);
+            return StepExecutionResult.nextStep();
+        }
+        context.getCollectedSlots().remove(step.saveAs());
+        context.getCollectedSlots().remove(FlowExecutionContext.SELECTION_LABEL_PREFIX + step.saveAs());
+        log.info("[STEP:SELECT] step={} dropped stale {}={} (no longer available)", step.id(), step.saveAs(), existing);
+        return null;
+    }
+
+    // " with <name>" when this step's options are filtered by an earlier choice (e.g. a doctor), for a
+    // clearer message like "11am isn't available with Dr. Rustam Ali"; empty when there is no such context.
+    private String contextLabel(FlowExecutionContext context, FlowStep step) {
+        FilterConfig filter = step.filter();
+        if (filter == null || filter.getEquals() == null) {
+            return "";
+        }
+        DataReference ref = filter.getEquals();
+        if (ref.source() != ValueSource.SLOT || ref.key() == null) {
+            return "";
+        }
+        Object label = context.getCollectedSlots().get(FlowExecutionContext.SELECTION_LABEL_PREFIX + ref.key());
+        return label == null ? "" : " with " + label;
     }
 
     private StepExecutionResult handleOptionSelection(FlowExecutionContext context, FlowStep step, String optionId) {
-        OptionItem matched = context.getAvailableOptions().stream()
+        List<OptionItem> options = context.getAvailableOptions();
+        OptionItem matched = options.stream()
                 .filter(o -> o.id() != null && o.id().equals(optionId))
                 .findFirst()
                 .orElse(null);
         if (matched == null) {
-            return StepExecutionResult.waitInput("That option is not in the current list. " + formatChoosePrompt(step, context.getAvailableOptions()));
+            // The reply was not an exact id (e.g. "2pm" for a "14:00:00" slot) — resolve it the same
+            // robust way a hint is resolved, so time formats and spelling are tolerated deterministically.
+            MatchResult resolved = optionMatcher.match(optionId, options, step.valueType());
+            if (resolved.outcome() == MatchResult.Outcome.EXACT) {
+                matched = resolved.option();
+            }
+        }
+        if (matched == null) {
+            return StepExecutionResult.waitInput("That option is not in the current list. " + formatChoosePrompt(step, options));
         }
         applySelection(context, step, matched);
         return StepExecutionResult.nextStep();
@@ -144,6 +245,8 @@ public class SelectStepExecutor implements FlowStepExecutor {
         context.setSuggestionRejectedForTurn(false);
         Object typed = parseTypedValue(chosen.id(), step);
         context.getCollectedSlots().put(step.saveAs(), typed);
+        context.putSelectionLabel(step.saveAs(), chosen.label());
+        context.consumeHint(step.saveAs());
         log.info("[STEP:SELECT] step={} saved {}={} (label={})", step.id(), step.saveAs(), typed, chosen.label());
     }
 
@@ -168,6 +271,10 @@ public class SelectStepExecutor implements FlowStepExecutor {
             return null;
         }
 
+        if (cfg.source() == OptionSource.CONSTANT) {
+            return constantOptions(cfg.values());
+        }
+
         Object rawData;
         if (cfg.source() == OptionSource.TOOL) {
             if (cfg.tool() == null || cfg.tool().isBlank()) {
@@ -188,8 +295,70 @@ public class SelectStepExecutor implements FlowStepExecutor {
         }
 
         List<?> filtered = applyFilter(context, list, step.filter());
-        List<?> items = applyChildrenPath(filtered, step.childrenPath());
-        return toOptionItems(items, step.display());
+        List<?> available = applyAvailabilityFilter(context, filtered, step);
+        List<?> items = applyChildrenPath(available, step.childrenPath());
+        return toOptionItems(items, step.display(), step.infoFields());
+    }
+
+    // When the user already stated a value for a child-selected slot (e.g. a time), and each of this
+    // step's options carries that slot's choices as a child list, keep only the options that actually
+    // offer the stated value (e.g. only doctors free at 11am). Falls back to the full list when none match.
+    private List<?> applyAvailabilityFilter(FlowExecutionContext context, List<?> list, FlowStep step) {
+        // The user named a specific option for THIS step (e.g. a doctor) — honour it rather than filtering
+        // it away by a child preference (e.g. a time). They can still change it after seeing its options.
+        if (context.peekHint(step.saveAs()) != null) {
+            return list;
+        }
+        FlowStep childStep = findAvailabilitySource(context, step);
+        if (childStep == null) {
+            return list;
+        }
+        String hint = String.valueOf(context.peekHint(childStep.saveAs())).trim();
+        List<Object> matching = new ArrayList<>();
+        for (Object item : list) {
+            Object childRaw = FlowExecutionContext.navigatePath(item, childStep.childrenPath());
+            if (childRaw instanceof List<?> childList
+                    && optionMatcher.match(hint, toOptionItems(childList, null, null), childStep.valueType())
+                    .outcome() == MatchResult.Outcome.EXACT) {
+                matching.add(item);
+            }
+        }
+        if (matching.isEmpty()) {
+            return list;
+        }
+        context.setAvailabilityNote(hint);
+        log.info("[STEP:SELECT] step={} filtered options by {}='{}' -> {} match",
+                step.id(), childStep.saveAs(), hint, matching.size());
+        return matching;
+    }
+
+    // A later SELECT step that draws its choices from THIS step's options as a child list and has a pending
+    // hint — e.g. select_time (childrenPath "slots", saveAs "startTime") constrains select_doctor.
+    private FlowStep findAvailabilitySource(FlowExecutionContext context, FlowStep step) {
+        if (context.getFlowDefinition() == null || context.getFlowDefinition().steps() == null) {
+            return null;
+        }
+        for (FlowStep s : context.getFlowDefinition().steps()) {
+            if (s.type() == StepType.SELECT
+                    && !s.id().equals(step.id())
+                    && s.childrenPath() != null && !s.childrenPath().isBlank()
+                    && s.saveAs() != null
+                    && context.peekHint(s.saveAs()) != null
+                    && sameOptionSource(s.options(), step.options())) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private boolean sameOptionSource(OptionsConfig a, OptionsConfig b) {
+        if (a == null || b == null || a.source() != b.source()) {
+            return false;
+        }
+        if (a.source() == OptionSource.TOOL) {
+            return Objects.equals(a.tool(), b.tool());
+        }
+        return Objects.equals(a.step(), b.step()) && Objects.equals(a.path(), b.path());
     }
 
     private List<?> applyFilter(FlowExecutionContext context, List<?> list, FilterConfig filter) {
@@ -235,7 +404,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
         return flattened;
     }
 
-    private List<OptionItem> toOptionItems(List<?> items, DisplayConfig display) {
+    private List<OptionItem> toOptionItems(List<?> items, DisplayConfig display, List<String> infoFields) {
         List<OptionItem> options = new ArrayList<>();
         for (Object item : items) {
             if (item == null) {
@@ -243,9 +412,11 @@ public class SelectStepExecutor implements FlowStepExecutor {
             }
             if (item instanceof Map<?, ?> map && display != null) {
                 Object val = display.valueKey() == null ? null : map.get(display.valueKey());
-                Object lbl = display.labelKey() == null ? val : map.get(display.labelKey());
-                if (val != null && lbl != null) {
-                    options.add(new OptionItem(String.valueOf(val), String.valueOf(lbl)));
+                String label = optionLabel(display, map, val);
+                if (val != null && label != null && !label.isBlank()) {
+                    Object nameRaw = display.labelKey() == null ? null : map.get(display.labelKey());
+                    String matchText = nameRaw != null ? String.valueOf(nameRaw) : label;
+                    options.add(new OptionItem(String.valueOf(val), label, extractInfo(map, infoFields), matchText));
                 }
             } else {
                 String text = String.valueOf(item).trim();
@@ -255,6 +426,74 @@ public class SelectStepExecutor implements FlowStepExecutor {
             }
         }
         return options;
+    }
+
+    // No options available: show the step's emptyMessage (or a default) and, if onEmptyGoTo is set, jump
+    // back to that step (e.g. re-ask the date) so the user can retry; otherwise end the flow.
+    private StepExecutionResult handleEmptyOptions(FlowExecutionContext context, FlowStep step) {
+        String message = (step.emptyMessage() != null && !step.emptyMessage().isBlank())
+                ? step.emptyMessage()
+                : "Sorry, nothing is available for that choice right now — this often happens on weekends or fully-booked days.";
+        if (step.onEmptyGoTo() == null || step.onEmptyGoTo().isBlank()) {
+            return StepExecutionResult.failed(message, "Empty options for SELECT step: " + step.id());
+        }
+        FlowStep target = context.findStep(step.onEmptyGoTo());
+        if (target == null) {
+            return StepExecutionResult.failed(message, "onEmptyGoTo target not found: " + step.onEmptyGoTo());
+        }
+        String prompt = (target.prompt() != null && !target.prompt().isBlank()) ? " " + target.prompt() : "";
+        return StepExecutionResult.goTo(step.onEmptyGoTo(), message + prompt);
+    }
+
+    // Build options from an inline CONSTANT list (each value is both the id and the label).
+    private List<OptionItem> constantOptions(List<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        List<OptionItem> out = new ArrayList<>();
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                String text = value.trim();
+                out.add(new OptionItem(text, text));
+            }
+        }
+        return out;
+    }
+
+    // The shown text for an option: a {field} template when configured, else the labelKey value (else the id).
+    private String optionLabel(DisplayConfig display, Map<?, ?> row, Object val) {
+        if (display.template() != null && !display.template().isBlank()) {
+            return renderTemplate(display.template(), row);
+        }
+        Object lbl = display.labelKey() == null ? val : row.get(display.labelKey());
+        return lbl == null ? null : String.valueOf(lbl);
+    }
+
+    // Replace each {field} in the template with that row's value (missing field -> empty).
+    private String renderTemplate(String template, Map<?, ?> row) {
+        Matcher m = TEMPLATE_FIELD.matcher(template);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            Object val = row.get(m.group(1).trim());
+            m.appendReplacement(sb, Matcher.quoteReplacement(val == null ? "" : String.valueOf(val)));
+        }
+        m.appendTail(sb);
+        return sb.toString().trim();
+    }
+
+    // Project the configured infoFields out of a raw option row (empty when none configured or present).
+    private Map<String, Object> extractInfo(Map<?, ?> row, List<String> infoFields) {
+        if (infoFields == null || infoFields.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> info = new LinkedHashMap<>();
+        for (String field : infoFields) {
+            Object val = row.get(field);
+            if (val != null) {
+                info.put(field, val);
+            }
+        }
+        return info;
     }
 
     private OptionItem recommendOption(FlowExecutionContext context, FlowStep step, List<OptionItem> options) {
@@ -312,11 +551,65 @@ public class SelectStepExecutor implements FlowStepExecutor {
         String header = (step.prompt() != null && !step.prompt().isBlank())
                 ? step.prompt()
                 : "Please choose one of the following options:";
+        boolean hasTemplate = step.display() != null && step.display().template() != null
+                && !step.display().template().isBlank();
         StringBuilder sb = new StringBuilder(header);
         char label = 'A';
         for (OptionItem option : options) {
             sb.append("\n- **").append(label++).append(".** ").append(option.label());
+            if (!hasTemplate) {
+                String detail = formatInfo(option.info());
+                if (!detail.isEmpty()) {
+                    sb.append(" — ").append(detail);
+                }
+            }
         }
         return sb.toString();
+    }
+
+    // Answer a question about the current options: general concepts from the model, but entity-specific facts
+    // only from the option data (never invented). Then re-show the options so the patient can still choose.
+    private StepExecutionResult answerQuestion(FlowExecutionContext context, FlowStep step, List<OptionItem> options) {
+        String question = context.getRawUserMessage();
+        String prompt = AiPrompts.ENTITY_INFO
+                .replace("{options}", optionsForPrompt(options))
+                .replace("{question}", question == null ? "" : question);
+        String answer = "Let me know which option you'd like to choose.";
+        LlmResponse resp = llmService == null ? null : llmService.complete(prompt, List.of(), question);
+        if (resp != null) {
+            context.addTokenUsage(resp.usage());
+            if (resp.reply() != null && !resp.reply().isBlank()) {
+                answer = resp.reply().trim();
+            }
+        }
+        return StepExecutionResult.waitInput(answer + "\n\n" + formatChoosePrompt(step, options));
+    }
+
+    // Plain-text projection of the options (label + info fields) used to ground the answer prompt.
+    private String optionsForPrompt(List<OptionItem> options) {
+        StringBuilder sb = new StringBuilder();
+        for (OptionItem o : options) {
+            sb.append("- ").append(o.label());
+            String detail = formatInfo(o.info());
+            if (!detail.isEmpty()) {
+                sb.append(" (").append(detail).append(")");
+            }
+            sb.append("\n");
+        }
+        return sb.toString().strip();
+    }
+
+    // "qualification: MBBS · experience years: 8" style subtitle from an option's info map.
+    private String formatInfo(Map<String, Object> info) {
+        if (info == null || info.isEmpty()) {
+            return "";
+        }
+        return info.entrySet().stream()
+                .map(e -> humanizeKey(e.getKey()) + ": " + e.getValue())
+                .collect(Collectors.joining(" · "));
+    }
+
+    private String humanizeKey(String key) {
+        return key.replaceAll("([a-z])([A-Z])", "$1 $2").toLowerCase(Locale.ENGLISH);
     }
 }

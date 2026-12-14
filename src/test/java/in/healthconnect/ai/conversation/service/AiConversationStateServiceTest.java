@@ -280,6 +280,28 @@ class AiConversationStateServiceTest {
     }
 
     @Test
+    void recordsHintsThatSurviveResumeAndClearOnSwitch() {
+        InMemoryHarness h = new InMemoryHarness();
+        h.addConversation(1, "sess-1", "user-42");
+        AiIntent book = h.addIntent(10, "BOOK_APPOINTMENT", true);
+        AiIntent cancel = h.addIntent(11, "CANCEL_APPOINTMENT", true);
+        h.addFlow(101, book, 1, true, BOOK_V1_JSON);
+        h.addFlow(102, cancel, 1, true, CANCEL_V1_JSON);
+
+        h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of("appointmentReason", "pain"));
+        h.service.recordHints(1, "user-42", Map.of("specialtyId", "cardiology", "startTime", "11am"));
+
+        // Hints persist across a resume (so a later SELECT step can still use them)
+        ConversationStateView resumed = h.service.resume(1, "user-42").orElseThrow().state();
+        assertThat(resumed.hints()).containsExactlyInAnyOrderEntriesOf(
+                Map.of("specialtyId", "cardiology", "startTime", "11am"));
+
+        // Switching intents clears the prior intent's hints
+        ConversationStateView switched = h.service.switchIntent(1, "user-42", "CANCEL_APPOINTMENT", Map.of());
+        assertThat(switched.hints()).isEmpty();
+    }
+
+    @Test
     void handlesGeneralNoFlowCancelCompleteAndOwnershipEnforcement() {
         InMemoryHarness h = new InMemoryHarness();
         h.addConversation(1, "sess-1", "user-42");

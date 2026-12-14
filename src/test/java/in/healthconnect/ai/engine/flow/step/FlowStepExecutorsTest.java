@@ -4,6 +4,7 @@ import in.healthconnect.ai.conversation.dto.TokenUsage;
 import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.flow.FlowExecutionContext;
+import in.healthconnect.ai.engine.flow.OptionMatcher;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
 import in.healthconnect.ai.engine.flow.StepExecutionResult.Status;
 import in.healthconnect.ai.engine.flow.ToolExecutionPort;
@@ -112,6 +113,338 @@ class FlowStepExecutorsTest {
     }
 
     @Test
+    void collectPicksOneOfThePromptVariants() {
+        CollectStepExecutor collect = new CollectStepExecutor(new DateResolver(), new TimeResolver());
+        List<String> variants = List.of(
+                "Which date?", "Pick a date", "What date works?", "Choose a date", "Your preferred date?");
+        FlowStep dateStep = new FlowStep(
+                "collect_date", StepType.COLLECT, "date", ValueType.DATE, true, null,
+                null, null, null, null, null, null, null,
+                null, null, null, null, null,
+                null, null, null, variants
+        );
+
+        StepExecutionResult res = collect.execute(emptyCtx("collect_date"), dateStep);
+
+        assertThat(res.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(variants).contains(res.message());
+    }
+
+    @Test
+    void selectRendersOptionLabelFromDisplayTemplate() {
+        ToolExecutionPort toolPort = (n, i, c) -> new ToolResult(
+                true,
+                List.of(Map.of("doctorId", 1, "name", "Vikram", "qualification", "MBBS, MD", "consultationFee", 500)),
+                "ok");
+        SelectStepExecutor select = new SelectStepExecutor(
+                toolPort, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep doctorStep = new FlowStep(
+                "select_doctor", StepType.SELECT, null, null, true, "Choose a doctor:",
+                SelectMode.CHOOSE,
+                new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null),
+                null,
+                new DisplayConfig("name", "doctorId", "Dr {name} - {qualification} ₹{consultationFee}"),
+                "doctorId", null, null,
+                null, null, null, null, null, null
+        );
+
+        StepExecutionResult res = select.execute(emptyCtx("select_doctor"), doctorStep);
+
+        assertThat(res.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(res.message()).contains("Dr Vikram - MBBS, MD ₹500");
+    }
+
+    @Test
+    void selectBuildsOptionsFromConstantInlineList() {
+        SelectStepExecutor select = new SelectStepExecutor(
+                (n, i, c) -> null, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep genderStep = new FlowStep(
+                "select_gender", StepType.SELECT, null, null, true, "Select gender:",
+                SelectMode.CHOOSE,
+                new OptionsConfig(OptionSource.CONSTANT, null, null, null, List.of("Male", "Female", "Other")),
+                null, null,
+                "gender", null, null,
+                null, null, null, null, null, null
+        );
+        FlowExecutionContext ctx = emptyCtx("select_gender");
+
+        StepExecutionResult shown = select.execute(ctx, genderStep);
+        assertThat(shown.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(shown.message()).contains("Male").contains("Female").contains("Other");
+
+        // Pick option B -> "Female".
+        ctx.setInterpretation(new InterpretationResult(
+                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "Female", Map.of()));
+        StepExecutionResult picked = select.execute(ctx, genderStep);
+        assertThat(picked.status()).isEqualTo(Status.CONTINUE);
+        assertThat(ctx.getCollectedSlots().get("gender")).isEqualTo("Female");
+    }
+
+    @Test
+    void selectJumpsBackWithMessageWhenNoOptionsAndOnEmptyGoToSet() {
+        ToolExecutionPort emptyTool = (n, i, c) -> new ToolResult(true, List.of(), "ok");
+        SelectStepExecutor select = new SelectStepExecutor(
+                emptyTool, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep dateStep = collectStep("collect_date", "date", ValueType.DATE, true, "Which date?");
+        FlowStep doctorStep = new FlowStep(
+                "select_doctor", StepType.SELECT, null, null, true, "Choose a doctor:",
+                SelectMode.CHOOSE,
+                new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null),
+                null, new DisplayConfig("name", "doctorId"),
+                "doctorId", null, null,
+                null, null, null, null, null,
+                null, "No doctors for that date.", "collect_date"
+        );
+        FlowExecutionContext ctx = new FlowExecutionContext(
+                1, "user-1", "BOOK_APPOINTMENT",
+                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(dateStep, doctorStep)),
+                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
+                null, null, false, Map.of(), null, ""
+        );
+
+        StepExecutionResult res = select.execute(ctx, doctorStep);
+
+        assertThat(res.status()).isEqualTo(Status.GOTO);
+        assertThat(res.targetStepId()).isEqualTo("collect_date");
+        assertThat(res.message()).contains("No doctors for that date.").contains("Which date?");
+    }
+
+    @Test
+    void selectAnswersQuestionFromOptionInfoAndReShowsOptions() {
+        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
+                true,
+                List.of(
+                        Map.of("doctorId", 1, "name", "Rahul Sharma", "qualification", "MBBS, MD", "experienceYears", 8),
+                        Map.of("doctorId", 2, "name", "Rahul Sharma", "qualification", "MBBS, DNB", "experienceYears", 5)),
+                "ok"
+        );
+        String[] capturedPrompt = new String[1];
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+                capturedPrompt[0] = systemPrompt;
+                return new LlmResponse("Option A has MBBS, MD (8 years); Option B has MBBS, DNB (5 years).", TokenUsage.none());
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep doctorStep = new FlowStep(
+                "select_doctor", StepType.SELECT, null, null, true, "Which doctor would you like?",
+                SelectMode.CHOOSE,
+                new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null),
+                null,
+                new DisplayConfig("name", "doctorId"),
+                "doctorId", null, null,
+                null, null, null, null, null,
+                List.of("qualification", "experienceYears")
+        );
+        FlowExecutionContext ctx = new FlowExecutionContext(
+                1, "user-1", "BOOK_APPOINTMENT",
+                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(doctorStep)),
+                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
+                null, null, false, Map.of(),
+                new InterpretationResult(InterpretationAction.ASK_QUESTION, "BOOK_APPOINTMENT", null, null, null, Map.of()),
+                "can i get more info about both doctors so i can decide"
+        );
+
+        StepExecutionResult res = select.execute(ctx, doctorStep);
+
+        assertThat(res.status()).isEqualTo(Status.WAIT_INPUT);
+        // The grounded answer is returned, then the options are re-shown so the patient can still choose.
+        assertThat(res.message()).contains("MBBS, MD").contains("Which doctor would you like?");
+        // The option data (incl. infoFields) was fed to the prompt so the answer is grounded, not invented.
+        assertThat(capturedPrompt[0]).contains("qualification: MBBS, MD").contains("experience years: 8");
+    }
+
+    @Test
+    void selectResolvesUpFrontHintExactlyAndReAsksWhenUnavailable() {
+        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
+                true,
+                List.of(Map.of("id", 3, "name", "Neurology"), Map.of("id", 5, "name", "Cardiology")),
+                "ok"
+        );
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+                return new LlmResponse("Neurology", TokenUsage.none());
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep chooseStep = new FlowStep(
+                "select_spec", StepType.SELECT, null, null, true, null,
+                SelectMode.CHOOSE,
+                new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null),
+                null,
+                new DisplayConfig("name", "id"),
+                "specialtyId", null, null,
+                null, null, null, null, null
+        );
+
+        // Exact hint -> auto-selected, step skipped, hint consumed
+        FlowExecutionContext hitCtx = emptyCtx("select_spec");
+        hitCtx.getHints().put("specialtyId", "cardiology");
+        StepExecutionResult hit = select.execute(hitCtx, chooseStep);
+        assertThat(hit.status()).isEqualTo(Status.CONTINUE);
+        assertThat(hitCtx.getCollectedSlots().get("specialtyId")).isEqualTo(5);
+        assertThat(hitCtx.getHints()).doesNotContainKey("specialtyId");
+
+        // Unavailable hint -> re-ask with the list, but the preference SURVIVES for a later retry
+        FlowExecutionContext missCtx = emptyCtx("select_spec");
+        missCtx.getHints().put("specialtyId", "orthopedics");
+        StepExecutionResult miss = select.execute(missCtx, chooseStep);
+        assertThat(miss.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(miss.message()).contains("isn't available");
+        assertThat(missCtx.getHints()).containsEntry("specialtyId", "orthopedics");
+    }
+
+    @Test
+    void selectKeepsUnmetHintButConsumesItOnSuccess() {
+        ToolExecutionPort timePort = (n, i, c) -> new ToolResult(true, List.of("09:00:00", "14:00:00"), "ok");
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String s, List<ChatTurn> h, String u) {
+                return new LlmResponse("", TokenUsage.none());
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                timePort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep timeStep = new FlowStep(
+                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
+                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "slots", null, null),
+                null, null, "startTime", null, null, null, null, null, null, null
+        );
+
+        // Hint not available now -> ask, but the preference SURVIVES for a later retry
+        FlowExecutionContext noneCtx = emptyCtx("select_time");
+        noneCtx.getHints().put("startTime", "11am");
+        StepExecutionResult none = select.execute(noneCtx, timeStep);
+        assertThat(none.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(noneCtx.getHints()).containsEntry("startTime", "11am");
+
+        // Hint available -> resolved and consumed
+        FlowExecutionContext hitCtx = emptyCtx("select_time");
+        hitCtx.getHints().put("startTime", "2pm");
+        StepExecutionResult hit = select.execute(hitCtx, timeStep);
+        assertThat(hit.status()).isEqualTo(Status.CONTINUE);
+        assertThat(hitCtx.getCollectedSlots().get("startTime")).isEqualTo("14:00:00");
+        assertThat(hitCtx.getHints()).doesNotContainKey("startTime");
+    }
+
+    @Test
+    void selectKeepsExistingValueWhenStillAvailableElseReAsks() {
+        ToolExecutionPort timePort = (n, i, c) -> new ToolResult(true, List.of("09:00:00", "14:00:00"), "ok");
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String s, List<ChatTurn> h, String u) {
+                return new LlmResponse("", TokenUsage.none());
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                timePort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep timeStep = new FlowStep(
+                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
+                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "slots", null, null),
+                null, null, "startTime", null, null, null, null, null, null, null
+        );
+
+        // Existing value still in the fresh options -> kept, no re-ask
+        FlowExecutionContext keepCtx = emptyCtx("select_time");
+        keepCtx.getCollectedSlots().put("startTime", "14:00:00");
+        StepExecutionResult kept = select.execute(keepCtx, timeStep);
+        assertThat(kept.status()).isEqualTo(Status.CONTINUE);
+        assertThat(keepCtx.getCollectedSlots().get("startTime")).isEqualTo("14:00:00");
+
+        // Existing value no longer available -> dropped, re-ask
+        FlowExecutionContext askCtx = emptyCtx("select_time");
+        askCtx.getCollectedSlots().put("startTime", "18:00:00");
+        StepExecutionResult ask = select.execute(askCtx, timeStep);
+        assertThat(ask.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(askCtx.getCollectedSlots()).doesNotContainKey("startTime");
+    }
+
+    @Test
+    void selectDoctorKeepsOnlyDoctorsAvailableAtTheStatedTime() {
+        List<Object> doctors = List.of(
+                Map.of("doctorId", 1, "name", "Rahul Sharma", "slots", List.of("10:30:00", "11:00:00", "14:00:00")),
+                Map.of("doctorId", 2, "name", "Rustam Ali", "slots", List.of("09:00:00", "09:30:00")));
+        ToolExecutionPort port = (n, i, c) -> new ToolResult(true, doctors, "ok");
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String s, List<ChatTurn> h, String u) {
+                return new LlmResponse("", TokenUsage.none());
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                port, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+
+        FlowStep selectDoctor = new FlowStep(
+                "select_doctor", StepType.SELECT, null, null, true, null,
+                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "find_docs", null, null),
+                null, new DisplayConfig("name", "doctorId"), "doctorId", null, null,
+                null, null, null, null, null);
+        FlowStep selectTime = new FlowStep(
+                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
+                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "find_docs", null, null),
+                null, null, "startTime", null, "slots",
+                null, null, null, null, null);
+
+        FlowExecutionContext ctx = new FlowExecutionContext(
+                1, "user-1", "BOOK_APPOINTMENT",
+                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)),
+                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
+                null, null, false, Map.of(), null, "", new HashMap<>(Map.of("startTime", "11am")));
+
+        // Only a time stated -> doctors are narrowed to those free at that time
+        StepExecutionResult res = select.execute(ctx, selectDoctor);
+        assertThat(res.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(res.message()).contains("Rahul Sharma").doesNotContain("Rustam Ali");
+        assertThat(res.message()).contains("available at 11am");
+
+        // A specific doctor is also named -> honour the doctor (no time-filter), even if that doctor
+        // lacks the stated time; the time is resolved later at the time step.
+        FlowExecutionContext doctorCtx = new FlowExecutionContext(
+                1, "user-1", "BOOK_APPOINTMENT",
+                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)),
+                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
+                null, null, false, Map.of(), null, "",
+                new HashMap<>(Map.of("startTime", "11am", "doctorId", "Rustam Ali")));
+        StepExecutionResult picked = select.execute(doctorCtx, selectDoctor);
+        assertThat(picked.status()).isEqualTo(Status.CONTINUE);
+        assertThat(doctorCtx.getCollectedSlots().get("doctorId")).isEqualTo(2);
+    }
+
+    @Test
+    void selectOptionReplyResolvesTimePhraseToExactSlot() {
+        SelectStepExecutor select = new SelectStepExecutor(
+                (n, i, c) -> new ToolResult(true, List.of(), "ok"),
+                new LlmService(null) {
+                    @Override
+                    public LlmResponse complete(String s, List<ChatTurn> h, String u) {
+                        return new LlmResponse("", TokenUsage.none());
+                    }
+                },
+                new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep timeStep = new FlowStep(
+                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
+                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "slots", null, null),
+                null, null, "startTime", null, null, null, null, null, null, null
+        );
+        FlowExecutionContext ctx = emptyCtx("select_time");
+        ctx.setAvailableOptions(List.of(
+                new OptionItem("09:00:00", "09:00:00"),
+                new OptionItem("14:00:00", "14:00:00"),
+                new OptionItem("16:30:00", "16:30:00")));
+        // The interpreter passed the user's phrase "2pm" as optionId — not an exact slot id.
+        ctx.setInterpretation(new InterpretationResult(
+                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "2pm", Map.of()));
+
+        StepExecutionResult res = select.execute(ctx, timeStep);
+        assertThat(res.status()).isEqualTo(Status.CONTINUE);
+        assertThat(ctx.getCollectedSlots().get("startTime")).isEqualTo("14:00:00");
+    }
+
+    @Test
     void selectHandlesChooseAndSuggestAcceptRejectAndFiltering() {
         ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
                 true,
@@ -127,7 +460,8 @@ class FlowStepExecutorsTest {
                 return new LlmResponse("Neurology", TokenUsage.none());
             }
         };
-        SelectStepExecutor select = new SelectStepExecutor(toolPort, stubLlm);
+        SelectStepExecutor select = new SelectStepExecutor(
+                toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
 
         FlowStep suggestStep = new FlowStep(
                 "select_spec", StepType.SELECT, null, null, true, null,
@@ -264,6 +598,29 @@ class FlowStepExecutorsTest {
     }
 
     @Test
+    void confirmShowsFriendlyLabelsNotIdsAndFormatsTimeAndDate() {
+        ConfirmStepExecutor confirm = new ConfirmStepExecutor();
+        FlowStep confirmStep = new FlowStep(
+                "confirm", StepType.CONFIRM, null, null, null, null,
+                null, null, null, null, null, null, null,
+                null, null, null,
+                "Please confirm:",
+                List.of("specialtyId", "startTime", "date")
+        );
+        FlowExecutionContext ctx = emptyCtx("confirm");
+        ctx.getCollectedSlots().put("specialtyId", 1);
+        ctx.putSelectionLabel("specialtyId", "Cardiology");
+        ctx.getCollectedSlots().put("startTime", "11:00:00");
+        ctx.getCollectedSlots().put("date", "2026-12-14");
+
+        String msg = confirm.execute(ctx, confirmStep).message();
+        assertThat(msg).contains("Specialty:").contains("Cardiology");  // label, not the id 1
+        assertThat(msg).contains("11:00 AM");                           // time formatted
+        assertThat(msg).contains("14 Dec 2026");                        // date formatted
+        assertThat(msg).doesNotContain("specialtyId").doesNotContain("11:00:00");
+    }
+
+    @Test
     void confirmAndRespondHandlePendingAcceptDeclineAndCompletion() {
         ConfirmStepExecutor confirm = new ConfirmStepExecutor();
         RespondStepExecutor respond = new RespondStepExecutor();
@@ -283,7 +640,8 @@ class FlowStepExecutorsTest {
         StepExecutionResult waitConfirm = confirm.execute(ctx, confirmStep);
         assertThat(waitConfirm.status()).isEqualTo(Status.WAIT_CONFIRMATION);
         assertThat(ctx.isConfirmationPending()).isTrue();
-        assertThat(waitConfirm.message()).contains("headache").contains("2026-12-06");
+        // Date is shown in a friendly format and the field key is humanised ("date" -> "Date").
+        assertThat(waitConfirm.message()).contains("headache").contains("6 Dec 2026");
 
         // Decline -> WAIT_INPUT, confirmationGrantedForTurn stays false
         ctx.setInterpretation(new InterpretationResult(

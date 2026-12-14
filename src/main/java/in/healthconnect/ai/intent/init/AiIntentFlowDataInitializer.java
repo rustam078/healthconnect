@@ -118,6 +118,9 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
                      "labelKey": "name",
                      "valueKey": "doctorId"
                    },
+                   "infoFields": ["qualification", "experienceYears", "consultationFee"],
+                   "emptyMessage": "No doctors are available for that date. Please pick a different date.",
+                   "onEmptyGoTo": "collect_date",
                    "saveAs": "doctorId",
                    "required": true
                  },
@@ -139,6 +142,7 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
                    },
                    "childrenPath": "slots",
                    "saveAs": "startTime",
+                   "valueType": "TIME",
                    "required": true
                  },
                  {

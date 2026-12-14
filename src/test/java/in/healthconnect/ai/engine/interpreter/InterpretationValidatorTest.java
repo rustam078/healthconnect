@@ -83,6 +83,75 @@ class InterpretationValidatorTest {
                 Map.of("specialtyId", "cardiology", "startTime", "11am"));
     }
 
+    @Test
+    void allowsChangeValueForAnAlreadyChosenSelectSlot() {
+        Map<String, List<SlotDefinition>> hintSlots = Map.of(
+                "BOOK_APPOINTMENT", List.of(new SlotDefinition("doctorId", ValueType.STRING)));
+        InterpreterContext ctx = new InterpreterContext(
+                "BOOK_APPOINTMENT", "confirm_appointment", StepType.CONFIRM, null,
+                List.of(), null, true,
+                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")),
+                Set.of("doctorId"), defaultIntentCollectSlots(),
+                Map.of("doctorId", 12), List.of(), hintSlots
+        );
+        InterpretationResult raw = new InterpretationResult(
+                InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "doctorId", "Rustam Ali", null, Map.of());
+
+        InterpretationResult result = validator.validate(raw, ctx);
+
+        assertThat(result.action()).isEqualTo(InterpretationAction.CHANGE_VALUE);
+        assertThat(result.slot()).isEqualTo("doctorId");
+        assertThat(result.value()).isEqualTo("Rustam Ali");
+    }
+
+    @Test
+    void allowsValueLessChangeToReopenASelectSlot() {
+        Map<String, List<SlotDefinition>> hintSlots = Map.of(
+                "BOOK_APPOINTMENT", List.of(new SlotDefinition("doctorId", ValueType.STRING)));
+        InterpreterContext ctx = new InterpreterContext(
+                "BOOK_APPOINTMENT", "confirm_appointment", StepType.CONFIRM, null,
+                List.of(), null, true,
+                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")),
+                Set.of("doctorId"), defaultIntentCollectSlots(),
+                Map.of("doctorId", 12), List.of(), hintSlots
+        );
+        // "change the doctor" with no new name yet -> value null, still a valid re-open request.
+        InterpretationResult raw = new InterpretationResult(
+                InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "doctorId", null, null, Map.of());
+
+        InterpretationResult result = validator.validate(raw, ctx);
+
+        assertThat(result.action()).isEqualTo(InterpretationAction.CHANGE_VALUE);
+        assertThat(result.slot()).isEqualTo("doctorId");
+        assertThat(result.value()).isNull();
+    }
+
+    @Test
+    void allowsChangeToResetTheSelectStepCurrentlyBeingChosen() {
+        Map<String, List<SlotDefinition>> hintSlots = Map.of(
+                "BOOK_APPOINTMENT", List.of(new SlotDefinition("doctorId", ValueType.STRING)));
+        InterpreterContext ctx = new InterpreterContext(
+                "BOOK_APPOINTMENT", "select_doctor", StepType.SELECT, "doctorId",
+                List.of(new OptionItem("1", "Rahul Sharma"), new OptionItem("2", "Rahul Sharma")),
+                null, false,
+                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")),
+                Set.of("doctorId"), defaultIntentCollectSlots(),
+                Map.of(), List.of(), hintSlots
+        );
+        // "show me other doctors" while still choosing -> CHANGE_VALUE for doctorId, before it has been set.
+        InterpretationResult raw = new InterpretationResult(
+                InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "doctorId", null, null, Map.of());
+
+        InterpretationResult result = validator.validate(raw, ctx);
+
+        assertThat(result.action()).isEqualTo(InterpretationAction.CHANGE_VALUE);
+        assertThat(result.slot()).isEqualTo("doctorId");
+        assertThat(result.value()).isNull();
+    }
+
     private InterpreterContext activeBookContext(
             StepType stepType,
             String expectedSlot,
@@ -241,6 +310,30 @@ class InterpretationValidatorTest {
     }
 
     @Test
+    void capturesHintMentionNamedAlongsideAProvideInputAnswer() {
+        Map<String, List<SlotDefinition>> hintSlots = Map.of(
+                "BOOK_APPOINTMENT", List.of(new SlotDefinition("startTime", ValueType.TIME)));
+        InterpreterContext ctx = new InterpreterContext(
+                "BOOK_APPOINTMENT", "collect_date", StepType.COLLECT, "date",
+                List.of(), null, false,
+                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")),
+                Set.of("date"), defaultIntentCollectSlots(),
+                Map.of(), List.of(), hintSlots
+        );
+        // "tomorrow at 10am" answers the date but also names a time for a later HINT slot.
+        InterpretationResult raw = new InterpretationResult(
+                InterpretationAction.PROVIDE_INPUT, "BOOK_APPOINTMENT", "date", "tomorrow", null,
+                Map.of(), Map.of("startTime", "10am", "bogusField", "x"));
+
+        InterpretationResult result = validator.validate(raw, ctx);
+
+        assertThat(result.action()).isEqualTo(InterpretationAction.PROVIDE_INPUT);
+        assertThat(result.value()).isEqualTo("tomorrow");
+        assertThat(result.mentions()).containsExactlyInAnyOrderEntriesOf(Map.of("startTime", "10am"));
+    }
+
+    @Test
     void rejectsWrongSlotForProvideInputEvenIfDeclaredElsewhere() {
         InterpretationResult raw = new InterpretationResult(
                 InterpretationAction.PROVIDE_INPUT, "BOOK_APPOINTMENT", "appointmentReason", "headache", null, Map.of());
@@ -315,7 +408,8 @@ class InterpretationValidatorTest {
     }
 
     @Test
-    void rejectsNullOrBlankValueForChangeValue() {
+    void acceptsValueLessChangeValueAsAReopenRequest() {
+        // A null/blank value now means "re-open this slot" (show it again), not a rejection.
         InterpreterContext ctx = activeBookContext(
                 StepType.COLLECT, "specialtyId", false, null, Map.of("date", "today"));
         InterpretationResult nullVal = new InterpretationResult(
@@ -323,8 +417,10 @@ class InterpretationValidatorTest {
         InterpretationResult blankVal = new InterpretationResult(
                 InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "date", "  ", null, Map.of());
 
-        assertThat(validator.validate(nullVal, ctx).action()).isEqualTo(InterpretationAction.UNKNOWN);
-        assertThat(validator.validate(blankVal, ctx).action()).isEqualTo(InterpretationAction.UNKNOWN);
+        assertThat(validator.validate(nullVal, ctx).action()).isEqualTo(InterpretationAction.CHANGE_VALUE);
+        assertThat(validator.validate(nullVal, ctx).value()).isNull();
+        assertThat(validator.validate(blankVal, ctx).action()).isEqualTo(InterpretationAction.CHANGE_VALUE);
+        assertThat(validator.validate(blankVal, ctx).value()).isNull();
     }
 
     @Test
@@ -338,12 +434,28 @@ class InterpretationValidatorTest {
     }
 
     @Test
-    void rejectsUnknownOptionId() {
+    void resolvesSelectOptionByDisplayLetterPosition() {
+        // Options are shown to the user as A, B, ... ; a lone letter reply selects by that position.
+        InterpreterContext ctx = activeBookContext(StepType.SELECT, "specialtyId", false, null, Map.of());
+        InterpretationResult upper = new InterpretationResult(
+                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "B", Map.of());
+        InterpretationResult lower = new InterpretationResult(
+                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "a", Map.of());
+
+        assertThat(validator.validate(upper, ctx).optionId()).isEqualTo("20");
+        assertThat(validator.validate(lower, ctx).optionId()).isEqualTo("10");
+    }
+
+    @Test
+    void passesUnmatchedOptionReferenceThroughForTheExecutorToResolve() {
+        // A value like "2pm" is neither an exact id nor a letter: the validator passes it through so the
+        // step executor can resolve it (e.g. via the time matcher) or re-prompt if it is truly unknown.
         InterpretationResult raw = new InterpretationResult(
-                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "999", Map.of());
+                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "2pm", Map.of());
         InterpretationResult result = validator.validate(
                 raw, activeBookContext(StepType.SELECT, "specialtyId", false, null, Map.of()));
-        assertThat(result.action()).isEqualTo(InterpretationAction.UNKNOWN);
+        assertThat(result.action()).isEqualTo(InterpretationAction.SELECT_OPTION);
+        assertThat(result.optionId()).isEqualTo("2pm");
     }
 
     @Test
@@ -371,6 +483,32 @@ class InterpretationValidatorTest {
         assertThat(accepted.optionId()).isEqualTo("10");
         assertThat(rejected.action()).isEqualTo(InterpretationAction.REJECT_SUGGESTION);
         assertThat(rejected.optionId()).isEqualTo("10");
+    }
+
+    @Test
+    void capturesHintMentionWhenAcceptingASuggestion() {
+        Map<String, List<SlotDefinition>> hintSlots = Map.of(
+                "BOOK_APPOINTMENT", List.of(new SlotDefinition("startTime", ValueType.TIME)));
+        InterpreterContext ctx = new InterpreterContext(
+                "BOOK_APPOINTMENT", "select_specialty", StepType.SELECT, "specialtyId",
+                List.of(new OptionItem("10", "Cardiology")), new OptionItem("30", "Dermatology"), false,
+                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")),
+                Set.of("specialtyId"), defaultIntentCollectSlots(),
+                Map.of(), List.of(), hintSlots
+        );
+        // "ok go ahead, book it for tomorrow at 10am" accepts Dermatology AND names a date (COLLECT slot)
+        // plus a time (HINT slot) for later steps.
+        InterpretationResult raw = new InterpretationResult(
+                InterpretationAction.ACCEPT_SUGGESTION, "BOOK_APPOINTMENT", null, null, "999",
+                Map.of("date", "tomorrow"), Map.of("startTime", "10am"));
+
+        InterpretationResult result = validator.validate(raw, ctx);
+
+        assertThat(result.action()).isEqualTo(InterpretationAction.ACCEPT_SUGGESTION);
+        assertThat(result.optionId()).isEqualTo("30");
+        assertThat(result.extractedSlots()).containsExactlyInAnyOrderEntriesOf(Map.of("date", "tomorrow"));
+        assertThat(result.mentions()).containsExactlyInAnyOrderEntriesOf(Map.of("startTime", "10am"));
     }
 
     @Test

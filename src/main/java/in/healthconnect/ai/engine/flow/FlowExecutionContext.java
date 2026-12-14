@@ -30,9 +30,12 @@ public class FlowExecutionContext {
     private final FlowDefinition flowDefinition;
     private final Map<String, Object> collectedSlots;
     private final Map<String, Object> stepOutputs;
+    private final Map<String, Object> hints;
     private final List<ToolExecutionSummary> toolExecutions = new ArrayList<>();
 
     private String currentStepId;
+    // Per-turn note: the stated value the current options were narrowed by (e.g. a time), for clearer prompts.
+    private String availabilityNote;
     private List<OptionItem> availableOptions;
     private OptionItem selectedOption;
     private OptionItem pendingSuggestion;
@@ -60,6 +63,28 @@ public class FlowExecutionContext {
             InterpretationResult interpretation,
             String rawUserMessage
     ) {
+        this(conversationId, userRef, activeIntent, flowDefinition, currentStepId, collectedSlots, stepOutputs,
+                availableOptions, selectedOption, pendingSuggestion, confirmationPending, pendingConfirmation,
+                interpretation, rawUserMessage, Map.of());
+    }
+
+    public FlowExecutionContext(
+            Integer conversationId,
+            String userRef,
+            String activeIntent,
+            FlowDefinition flowDefinition,
+            String currentStepId,
+            Map<String, Object> collectedSlots,
+            Map<String, Object> stepOutputs,
+            List<OptionItem> availableOptions,
+            OptionItem selectedOption,
+            OptionItem pendingSuggestion,
+            boolean confirmationPending,
+            Map<String, Object> pendingConfirmation,
+            InterpretationResult interpretation,
+            String rawUserMessage,
+            Map<String, Object> hints
+    ) {
         this.conversationId = conversationId;
         this.userRef = userRef;
         this.activeIntent = activeIntent;
@@ -67,6 +92,7 @@ public class FlowExecutionContext {
         this.currentStepId = currentStepId;
         this.collectedSlots = collectedSlots == null ? new LinkedHashMap<>() : new LinkedHashMap<>(collectedSlots);
         this.stepOutputs = stepOutputs == null ? new LinkedHashMap<>() : new LinkedHashMap<>(stepOutputs);
+        this.hints = hints == null ? new LinkedHashMap<>() : new LinkedHashMap<>(hints);
         this.availableOptions = availableOptions == null ? List.of() : new ArrayList<>(availableOptions);
         this.selectedOption = selectedOption;
         this.pendingSuggestion = pendingSuggestion;
@@ -74,6 +100,32 @@ public class FlowExecutionContext {
         this.pendingConfirmation = pendingConfirmation == null ? Map.of() : new LinkedHashMap<>(pendingConfirmation);
         this.interpretation = interpretation;
         this.rawUserMessage = rawUserMessage;
+    }
+
+    // Read and remove a one-shot hint for a SELECT slot (used once at its step, then dropped).
+    public Object consumeHint(String slot) {
+        return slot == null ? null : hints.remove(slot);
+    }
+
+    // Read a hint without removing it, so an unmet preference can survive for a later retry.
+    public Object peekHint(String slot) {
+        return slot == null ? null : hints.get(slot);
+    }
+
+    /** Reserved prefix under which a SELECT step's chosen display label is kept beside its id value. */
+    public static final String SELECTION_LABEL_PREFIX = "__label__";
+
+    // Remember the human-friendly label a SELECT step chose, so a later summary can show it instead of the id.
+    public void putSelectionLabel(String slot, String label) {
+        if (slot != null && !slot.isBlank() && label != null) {
+            collectedSlots.put(SELECTION_LABEL_PREFIX + slot, label);
+        }
+    }
+
+    // The display value for a slot: its stored label when a SELECT chose one, otherwise the raw value.
+    public Object displayValue(String slot) {
+        Object label = collectedSlots.get(SELECTION_LABEL_PREFIX + slot);
+        return label != null ? label : collectedSlots.get(slot);
     }
 
     public Object resolveDataReference(DataReference ref) {

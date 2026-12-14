@@ -191,7 +191,8 @@ class InterpreterContextBuilderTest {
         assertThat(ctx.activeIntent()).isEqualTo("BOOK_APPOINTMENT");
         assertThat(ctx.currentStepId()).isEqualTo("select_specialty");
         assertThat(ctx.currentStepType()).isEqualTo(StepType.SELECT);
-        assertThat(ctx.expectedSlot()).isNull();
+        // A SELECT step now exposes its saveAs as the expected slot (so change/reset can target it).
+        assertThat(ctx.expectedSlot()).isEqualTo("specialtyId");
         assertThat(ctx.availableOptions()).containsExactly(new OptionItem("3", "Neurology"));
         assertThat(ctx.pendingSuggestion()).isEqualTo(new OptionItem("3", "Neurology"));
         assertThat(ctx.collectedSlots().get("doctorId")).isEqualTo(12);

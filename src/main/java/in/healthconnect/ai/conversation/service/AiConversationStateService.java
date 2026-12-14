@@ -176,6 +176,42 @@ public class AiConversationStateService {
         return toView(stateRepository.save(state));
     }
 
+    // Store the user's up-front SELECT mentions as soft hints, to be resolved when their step is reached.
+    @Transactional
+    public ConversationStateView recordHints(
+            Integer conversationId,
+            String userRef,
+            Map<String, Object> newHints
+    ) {
+        requireOwnedConversation(conversationId, userRef);
+        AiConversationState state = requireState(conversationId);
+        requireActive(state);
+
+        Map<String, Object> merged = new LinkedHashMap<>(readMap(state.getHintsJson()));
+        if (newHints != null) {
+            newHints.forEach((key, val) -> {
+                if (key != null && !key.isBlank() && val != null) {
+                    merged.put(key, val);
+                }
+            });
+        }
+        state.setHintsJson(merged.isEmpty() ? null : writeJson(merged));
+        return toView(stateRepository.save(state));
+    }
+
+    // Overwrite the stored hints with exactly this set (so a hint consumed at its step is dropped).
+    @Transactional
+    public ConversationStateView replaceHints(
+            Integer conversationId,
+            String userRef,
+            Map<String, Object> hints
+    ) {
+        requireOwnedConversation(conversationId, userRef);
+        AiConversationState state = requireState(conversationId);
+        state.setHintsJson(hints == null || hints.isEmpty() ? null : writeJson(hints));
+        return toView(stateRepository.save(state));
+    }
+
     @Transactional
     public ConversationStateView updateStepState(
             Integer conversationId,
@@ -314,6 +350,7 @@ public class AiConversationStateService {
         state.setFlowVersion(null);
         state.setCurrentStepId(null);
         state.setCollectedSlotsJson(null);
+        state.setHintsJson(null);
         state.setStepOutputsJson(null);
         state.setAvailableOptionsJson(null);
         state.setSelectedOptionJson(null);
@@ -373,7 +410,8 @@ public class AiConversationStateService {
                 readMap(state.getPendingConfirmationJson()),
                 state.getStatus(),
                 state.getCreatedAt(),
-                state.getUpdatedAt()
+                state.getUpdatedAt(),
+                readMap(state.getHintsJson())
         );
     }
 

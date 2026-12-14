@@ -2,6 +2,7 @@ package in.healthconnect.ai.engine.interpreter;
 
 import in.healthconnect.ai.conversation.dto.TokenUsage;
 import in.healthconnect.ai.engine.dto.LlmResponse;
+import in.healthconnect.ai.engine.flow.FlowExecutionContext;
 import in.healthconnect.ai.engine.interpreter.InterpretationValidator.ValidationOutcome;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.IntentInfo;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.SlotDefinition;
@@ -86,11 +87,7 @@ public class MessageInterpreter {
     }
 
     private String buildPrompt(InterpreterContext context) {
-        String availableOptions = context.availableOptions().isEmpty()
-                ? "(none)"
-                : context.availableOptions().stream()
-                .map(o -> "- " + sanitize(o.id()) + ": " + sanitize(o.label()))
-                .collect(Collectors.joining("\n"));
+        String availableOptions = formatAvailableOptions(context.availableOptions());
 
         String allowedIntents = context.allowedIntents().isEmpty()
                 ? "(none)"
@@ -102,11 +99,13 @@ public class MessageInterpreter {
                 ? "null"
                 : sanitize(context.pendingSuggestion().id()) + " (" + sanitize(context.pendingSuggestion().label()) + ")";
 
-        String collectedSlots = context.collectedSlots().isEmpty()
-                ? "(none)"
-                : context.collectedSlots().entrySet().stream()
+        String collectedSlots = context.collectedSlots().entrySet().stream()
+                .filter(e -> !e.getKey().startsWith(FlowExecutionContext.SELECTION_LABEL_PREFIX))
                 .map(e -> sanitize(e.getKey()) + "=" + sanitize(String.valueOf(e.getValue())))
                 .collect(Collectors.joining(", "));
+        if (collectedSlots.isBlank()) {
+            collectedSlots = "(none)";
+        }
 
         String declaredSlots = context.declaredSlots().isEmpty()
                 ? "(none)"
@@ -214,6 +213,20 @@ public class MessageInterpreter {
             }
         }
         return trimmed.trim();
+    }
+
+    // Show options with the SAME A/B/C letters the user sees, so a letter reply maps to the right option.
+    private String formatAvailableOptions(List<InterpreterContext.OptionItem> options) {
+        if (options == null || options.isEmpty()) {
+            return "(none)";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < options.size(); i++) {
+            char letter = (char) ('A' + (i % 26));
+            sb.append("- ").append(letter).append(") ").append(sanitize(options.get(i).label()))
+                    .append("  (id: ").append(sanitize(options.get(i).id())).append(")\n");
+        }
+        return sb.toString().strip();
     }
 
     private String sanitize(String raw) {

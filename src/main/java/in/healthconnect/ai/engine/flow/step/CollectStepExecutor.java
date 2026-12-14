@@ -17,7 +17,9 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Executes {@link StepType#COLLECT} steps: validates/normalizes typed patient input
@@ -61,14 +63,21 @@ public class CollectStepExecutor implements FlowStepExecutor {
             return existingCheck;
         }
 
-        if (Boolean.FALSE.equals(step.required()) && (step.prompt() == null || step.prompt().isBlank())) {
+        String prompt = pickPrompt(step);
+        boolean hasPrompt = prompt != null && !prompt.isBlank();
+        if (Boolean.FALSE.equals(step.required()) && !hasPrompt) {
             return StepExecutionResult.nextStep();
         }
+        return StepExecutionResult.waitInput(hasPrompt ? prompt : "Please provide " + slot + ".");
+    }
 
-        String prompt = (step.prompt() != null && !step.prompt().isBlank())
-                ? step.prompt()
-                : "Please provide " + slot + ".";
-        return StepExecutionResult.waitInput(prompt);
+    // One of the step's prompt variants chosen at random (so repeated asks feel varied), else its prompt.
+    private String pickPrompt(FlowStep step) {
+        List<String> variants = step.prompts();
+        if (variants != null && !variants.isEmpty()) {
+            return variants.get(ThreadLocalRandom.current().nextInt(variants.size()));
+        }
+        return step.prompt();
     }
 
     private StepExecutionResult tryAcceptValue(
@@ -80,9 +89,10 @@ public class CollectStepExecutor implements FlowStepExecutor {
         ConversionResult converted = convert(step.valueType(), rawValue);
         if (!converted.valid()) {
             log.info("[STEP:COLLECT] step={} slot={} invalid reason={}", step.id(), slot, converted.errorMessage());
-            String basePrompt = (step.prompt() != null && !step.prompt().isBlank())
-                    ? step.prompt()
-                    : "Please provide a valid value for " + slot + ".";
+            String basePrompt = pickPrompt(step);
+            if (basePrompt == null || basePrompt.isBlank()) {
+                basePrompt = "Please provide a valid value for " + slot + ".";
+            }
             return StepExecutionResult.waitInput(converted.errorMessage() + " " + basePrompt);
         }
         context.getCollectedSlots().put(slot, converted.value());

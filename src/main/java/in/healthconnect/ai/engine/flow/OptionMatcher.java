@@ -55,7 +55,7 @@ public class OptionMatcher {
     private List<OptionItem> exactMatches(String needle, List<OptionItem> options, ValueType type) {
         List<OptionItem> hits = new ArrayList<>();
         for (OptionItem o : options) {
-            if (needle.equals(normalize(o.id(), type)) || needle.equals(normalize(o.label(), type))) {
+            if (needle.equals(normalize(o.id(), type)) || needle.equals(normalize(o.matchText(), type))) {
                 hits.add(o);
             }
         }
@@ -67,7 +67,7 @@ public class OptionMatcher {
         OptionItem hit = null;
         int count = 0;
         for (OptionItem o : options) {
-            if (contains(normalize(o.id(), type), needle) || contains(normalize(o.label(), type), needle)) {
+            if (contains(normalize(o.id(), type), needle) || contains(normalize(o.matchText(), type), needle)) {
                 hit = o;
                 count++;
             }
@@ -81,7 +81,7 @@ public class OptionMatcher {
         int bestDist = Integer.MAX_VALUE;
         int secondDist = Integer.MAX_VALUE;
         for (OptionItem o : options) {
-            int d = Math.min(distance(needle, normalize(o.id(), type)), distance(needle, normalize(o.label(), type)));
+            int d = Math.min(distance(needle, normalize(o.id(), type)), distance(needle, normalize(o.matchText(), type)));
             if (d < bestDist) {
                 secondDist = bestDist;
                 bestDist = d;
