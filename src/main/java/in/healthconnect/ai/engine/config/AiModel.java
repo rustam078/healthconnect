@@ -32,4 +32,13 @@ public class AiModel extends BaseEntity {
 
     @Column(name = "enabled", nullable = false)
     private boolean enabled = false;
+
+    @Column(name = "temperature")
+    private Double temperature;   // null = provider default; set 0.0 for deterministic, often faster extraction
+
+    @Column(name = "max_tokens")
+    private Integer maxTokens;    // null = provider default; cap output to stop a model rambling (lower latency)
+
+    @Column(name = "reasoning")
+    private Boolean reasoning;    // false = ask a thinking model to skip its reasoning (faster); null/true = model default
 }

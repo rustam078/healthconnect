@@ -7,6 +7,8 @@ import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
+
 // Turns the enabled ai_model row (key/base-url/model from the DB) into a usable ChatClient, and
 // caches it until that config changes. One place that connects DB config to the LLM.
 @Service
@@ -27,7 +29,8 @@ public class ModelGateway {
         if (model == null) {
             return null;
         }
-        String signature = model.getBaseUrl() + "|" + model.getModelName() + "|" + model.getApiKey();
+        String signature = model.getBaseUrl() + "|" + model.getModelName() + "|" + model.getApiKey()
+                + "|" + model.getTemperature() + "|" + model.getMaxTokens() + "|" + model.getReasoning();
         if (!signature.equals(cachedSignature)) {
             cachedClient = build(model);
             cachedSignature = signature;
@@ -35,15 +38,23 @@ public class ModelGateway {
         return cachedClient;
     }
 
-    // Programmatic construction - the OpenAI-compatible endpoint + key + model all come from the DB.
+    // Programmatic construction - endpoint/key/model from the DB; temperature/maxTokens applied only when set.
     private ChatClient build(AiModel model) {
-        OpenAiChatModel chatModel = OpenAiChatModel.builder()
-                .options(OpenAiChatOptions.builder()
-                        .baseUrl(model.getBaseUrl())
-                        .apiKey(model.getApiKey())
-                        .model(model.getModelName())
-                        .build())
-                .build();
+        OpenAiChatOptions.Builder options = OpenAiChatOptions.builder()
+                .baseUrl(model.getBaseUrl())
+                .apiKey(model.getApiKey())
+                .model(model.getModelName());
+        if (model.getTemperature() != null) {
+            options.temperature(model.getTemperature());
+        }
+        if (model.getMaxTokens() != null) {
+            options.maxTokens(model.getMaxTokens());
+        }
+        // Thinking models (e.g. Nemotron) reason in output tokens; this asks them to skip it for lower latency.
+        if (Boolean.FALSE.equals(model.getReasoning())) {
+            options.extraBody(Map.of("chat_template_kwargs", Map.of("enable_thinking", false)));
+        }
+        OpenAiChatModel chatModel = OpenAiChatModel.builder().options(options.build()).build();
         return ChatClient.builder(chatModel).build();
     }
 }
