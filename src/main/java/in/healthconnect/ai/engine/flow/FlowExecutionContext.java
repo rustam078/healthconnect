@@ -8,6 +8,7 @@ import in.healthconnect.ai.intent.flow.DataReference;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.ValueSource;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -47,27 +48,7 @@ public class FlowExecutionContext {
     private String rawUserMessage;
     private TokenUsage accumulatedTokenUsage = TokenUsage.none();
 
-    public FlowExecutionContext(
-            Integer conversationId,
-            String userRef,
-            String activeIntent,
-            FlowDefinition flowDefinition,
-            String currentStepId,
-            Map<String, Object> collectedSlots,
-            Map<String, Object> stepOutputs,
-            List<OptionItem> availableOptions,
-            OptionItem selectedOption,
-            OptionItem pendingSuggestion,
-            boolean confirmationPending,
-            Map<String, Object> pendingConfirmation,
-            InterpretationResult interpretation,
-            String rawUserMessage
-    ) {
-        this(conversationId, userRef, activeIntent, flowDefinition, currentStepId, collectedSlots, stepOutputs,
-                availableOptions, selectedOption, pendingSuggestion, confirmationPending, pendingConfirmation,
-                interpretation, rawUserMessage, Map.of());
-    }
-
+    @Builder
     public FlowExecutionContext(
             Integer conversationId,
             String userRef,

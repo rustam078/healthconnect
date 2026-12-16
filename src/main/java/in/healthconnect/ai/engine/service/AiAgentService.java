@@ -109,11 +109,14 @@ public class AiAgentService {
         return firstMessage;
     }
 
-    // Save the final assistant reply with the turn's total tokens and return it to the client.
-    private AgentReply finish(AiConversation conv, String reply, int[] t) {
-        store.addAssistant(conv.getId(), reply, new TokenUsage(t[0], t[1], t[2]));
-        log.info("[AGENT] conv={} DONE tokens(p/c/t)={}/{}/{}", conv.getSessionId(), t[0], t[1], t[2]);
-        return new AgentReply(conv.getSessionId(), reply, t[0], t[1], t[2]);
+    // Final assistant reply ko turn ke total tokens ke saath save karo aur client ko return karo.
+    private AgentReply finish(AiConversation conv, String reply, int[] tokens) {
+        store.addAssistant(conv.getId(), reply, new TokenUsage(tokens[0], tokens[1], tokens[2]));
+        log.info("[AGENT] conv={} DONE tokens(p/c/t)={}/{}/{}", conv.getSessionId(), tokens[0], tokens[1], tokens[2]);
+        return AgentReply.builder()
+                .sessionId(conv.getSessionId()).reply(reply)
+                .promptTokens(tokens[0]).completionTokens(tokens[1]).totalTokens(tokens[2])
+                .build();
     }
 
     private String buildSystemPrompt() {

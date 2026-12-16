@@ -34,6 +34,8 @@ public class AppointmentResponse {
 
     private AppointmentStatus status;
 
+    private String reason;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

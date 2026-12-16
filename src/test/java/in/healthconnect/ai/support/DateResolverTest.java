@@ -22,6 +22,14 @@ class DateResolverTest {
     }
 
     @Test
+    void resolvesBareDayToCurrentOrNextMonth() {
+        // ref = 2026-12-06
+        assertThat(resolver.resolve("18", ref)).isEqualTo("2026-12-18"); // is month me aage
+        assertThat(resolver.resolve("6", ref)).isEqualTo("2026-12-06");  // aaj
+        assertThat(resolver.resolve("3", ref)).isEqualTo("2027-01-03");  // nikal chuka -> agla month
+    }
+
+    @Test
     void returnsNullForUnparseableDateWithoutModel() {
         assertThat(resolver.resolve("sometime next century maybe", ref)).isNull();
         assertThat(resolver.resolve("   ", ref)).isNull();

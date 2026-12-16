@@ -1,0 +1,74 @@
+package in.healthconnect.ai.engine.interpreter;
+
+import in.healthconnect.ai.conversation.dto.TokenUsage;
+import in.healthconnect.ai.engine.dto.ChatTurn;
+import in.healthconnect.ai.engine.dto.LlmResponse;
+import in.healthconnect.ai.engine.interpreter.InterpreterContext.IntentInfo;
+import in.healthconnect.ai.engine.interpreter.InterpreterContext.SlotDefinition;
+import in.healthconnect.ai.engine.interpreter.OffFlowRouter.OffFlowDecision;
+import in.healthconnect.ai.engine.service.LlmService;
+import in.healthconnect.ai.intent.flow.ValueType;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class OffFlowRouterTest {
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    private OffFlowRouter routerReturning(String cannedReply) {
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
+                return new LlmResponse(cannedReply, TokenUsage.none());
+            }
+        };
+        return new OffFlowRouter(stubLlm, mapper);
+    }
+
+    private InterpreterContext context() {
+        return InterpreterContext.builder()
+                .allowedIntents(List.of(
+                        new IntentInfo("BOOK_APPOINTMENT", "Book a doctor appointment"),
+                        new IntentInfo("GENERAL", "General hospital question")))
+                .intentExtractableSlots(Map.of("BOOK_APPOINTMENT",
+                        List.of(new SlotDefinition("appointmentReason", ValueType.STRING))))
+                .build();
+    }
+
+    @Test
+    void returnsChatReplyWhenIntentIsNull() {
+        OffFlowDecision decision = routerReturning("{\"intent\":null,\"reply\":\"Namaste! Kaise madad karun?\"}")
+                .route(context(), List.of(), "hello how are you");
+        assertThat(decision.isChat()).isTrue();
+        assertThat(decision.reply()).contains("Namaste");
+    }
+
+    @Test
+    void startsIntentAndKeepsExtractedSlots() {
+        OffFlowDecision decision = routerReturning(
+                "{\"intent\":\"BOOK_APPOINTMENT\",\"extractedSlots\":{\"appointmentReason\":\"headache\"}}")
+                .route(context(), List.of(), "book me an appointment, I have a headache");
+        assertThat(decision.isChat()).isFalse();
+        assertThat(decision.intent()).isEqualTo("BOOK_APPOINTMENT");
+        assertThat(decision.extractedSlots()).containsEntry("appointmentReason", "headache");
+    }
+
+    @Test
+    void hallucinatedIntentFallsBackToChat() {
+        OffFlowDecision decision = routerReturning("{\"intent\":\"HACK_INTENT\",\"extractedSlots\":{}}")
+                .route(context(), List.of(), "do something weird");
+        assertThat(decision.isChat()).isTrue();
+    }
+
+    @Test
+    void generalCatchAllIsTreatedAsChatNotAnIntent() {
+        OffFlowDecision decision = routerReturning("{\"intent\":\"GENERAL\",\"extractedSlots\":{}}")
+                .route(context(), List.of(), "what is cardiology");
+        assertThat(decision.isChat()).isTrue();
+    }
+}

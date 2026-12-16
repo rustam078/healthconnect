@@ -28,7 +28,8 @@ import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationValidator;
 import in.healthconnect.ai.engine.interpreter.InterpreterContextBuilder;
 import in.healthconnect.ai.engine.interpreter.MessageInterpreter;
-import in.healthconnect.ai.engine.service.AiAgentService;
+import in.healthconnect.ai.engine.interpreter.OffFlowRouter;
+import in.healthconnect.ai.engine.service.AssistantTurnService;
 import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.entity.AiIntent;
 import in.healthconnect.ai.intent.entity.AiIntentFlow;
@@ -61,6 +62,7 @@ class AssistantControllerTest {
 
     private static class StubLlmService extends LlmService {
         private final AtomicReference<String> interpreterReply = new AtomicReference<>();
+        final AtomicInteger callCount = new AtomicInteger(0);
 
         StubLlmService() {
             super(null);
@@ -71,7 +73,8 @@ class AssistantControllerTest {
         }
 
         @Override
-        public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+        public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
+            callCount.incrementAndGet();
             if (systemPrompt.contains("Choose the SINGLE best option")) {
                 return new LlmResponse("Neurology", new TokenUsage(30, 5, 35));
             }
@@ -262,9 +265,10 @@ class AssistantControllerTest {
             );
 
             StubCurrentUserProvider userProvider = new StubCurrentUserProvider(42);
-            assistantController = new AssistantController(
-                    null, new AiAgentService(null, null, null, null, null, null),
-                    contextBuilder, interpreter, convStore, stateService, engine, userProvider);
+            OffFlowRouter offFlowRouter = new OffFlowRouter(llm, mapper);
+            AssistantTurnService turnService = new AssistantTurnService(
+                    contextBuilder, interpreter, offFlowRouter, convStore, stateService, engine, userProvider);
+            assistantController = new AssistantController(null, turnService);
             conversationController = new ConversationController(convStore, stateService, userProvider);
         }
 
@@ -333,23 +337,42 @@ class AssistantControllerTest {
     }
 
     @Test
-    void handlesGeneralIntentAndInvalidLlmOutputSafely() {
+    void offFlowGeneralChatAnswersInOneCall() {
         ControllerHarness h = new ControllerHarness();
-        h.llm.willReturn("""
-                {"action":"START_INTENT","intent":"GENERAL","slot":null,"value":null,"optionId":null,"extractedSlots":{}}
-                """);
+        // Off-flow router format: intent null => seedha chat reply.
+        h.llm.willReturn("{\"intent\":null,\"reply\":\"The capital of India is New Delhi.\"}");
 
-        ResponseEntity<ApiResponse<AgentReply>> generalResp = h.assistantController.handle(
+        ResponseEntity<ApiResponse<AgentReply>> resp = h.assistantController.handle(
                 Map.of("question", "What is the capital of India?"), "sess-general");
-        AgentReply body = generalResp.getBody().getData();
+        AgentReply body = resp.getBody().getData();
         assertThat(body.reply()).contains("New Delhi");
-        assertThat(body.interpreterDebug().intent()).isEqualTo("GENERAL");
-        assertThat(body.flowExecution().status()).isEqualTo(FlowExecutionStatus.IDLE);
+        assertThat(body.interpreterDebug().action()).isEqualTo(InterpretationAction.ASK_QUESTION);
+        assertThat(body.flowExecution()).isNull();              // chat reply - koi flow nahi
+        assertThat(h.llm.callCount.get()).isEqualTo(1);         // 2 call ki jagah ab 1
+    }
 
-        h.llm.willReturn("not valid json");
-        ResponseEntity<ApiResponse<AgentReply>> badResp = h.assistantController.handle(
-                Map.of("question", "???"), "sess-bad");
-        assertThat(badResp.getBody().getData().interpreterDebug().validationStatus()).isEqualTo("INVALID");
-        assertThat(badResp.getBody().getData().interpreterDebug().error()).isEqualTo("Malformed JSON from LLM");
+    @Test
+    void offFlowRouterStartsBookingIntentFromOneCall() {
+        ControllerHarness h = new ControllerHarness();
+        h.llm.willReturn("{\"intent\":\"BOOK_APPOINTMENT\",\"extractedSlots\":{}}");
+
+        ResponseEntity<ApiResponse<AgentReply>> resp = h.assistantController.handle(
+                Map.of("question", "I need to book an appointment"), "sess-book");
+        AgentReply body = resp.getBody().getData();
+        assertThat(body.interpreterDebug().action()).isEqualTo(InterpretationAction.START_INTENT);
+        assertThat(body.flowExecution()).isNotNull();
+        assertThat(body.flowExecution().intent()).isEqualTo("BOOK_APPOINTMENT");
+    }
+
+    @Test
+    void greetingShortCircuitsWithoutAnyLlmCall() {
+        ControllerHarness h = new ControllerHarness();
+        ResponseEntity<ApiResponse<AgentReply>> resp = h.assistantController.handle(
+                Map.of("question", "Hi"), "sess-greet");
+        AgentReply body = resp.getBody().getData();
+        assertThat(body.reply()).contains("HealthConnect");
+        assertThat(body.interpreterDebug()).isNull();
+        assertThat(body.totalTokens()).isZero();
+        assertThat(h.llm.callCount.get()).isZero();
     }
 }

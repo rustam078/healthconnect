@@ -9,7 +9,7 @@ import in.healthconnect.ai.conversation.service.AiConversationStateService;
 import in.healthconnect.ai.conversation.service.ConversationStore;
 import in.healthconnect.portal.CurrentUserProvider;
 import in.healthconnect.wrapper.ApiResponse;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,26 +24,12 @@ import java.util.List;
 // Everything is scoped to the logged-in user, so each user only ever sees their own chats.
 @RestController
 @RequestMapping("/api/v1/assistant/conversations")
+@RequiredArgsConstructor
 public class ConversationController {
 
     private final ConversationStore store;
     private final AiConversationStateService stateService;
     private final CurrentUserProvider currentUser;
-
-    public ConversationController(ConversationStore store, CurrentUserProvider currentUser) {
-        this(store, null, currentUser);
-    }
-
-    @Autowired
-    public ConversationController(
-            ConversationStore store,
-            AiConversationStateService stateService,
-            CurrentUserProvider currentUser
-    ) {
-        this.store = store;
-        this.stateService = stateService;
-        this.currentUser = currentUser;
-    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<ConversationSummary>>> list() {

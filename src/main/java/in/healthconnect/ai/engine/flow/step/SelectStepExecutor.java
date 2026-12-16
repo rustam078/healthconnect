@@ -6,11 +6,13 @@ import in.healthconnect.ai.engine.flow.FlowStepExecutor;
 import in.healthconnect.ai.engine.flow.OptionMatcher;
 import in.healthconnect.ai.engine.flow.OptionMatcher.MatchResult;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
+import in.healthconnect.ai.engine.flow.TemplateRenderer;
 import in.healthconnect.ai.engine.flow.ToolExecutionPort;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationResult;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
+import in.healthconnect.ai.engine.prompt.ResponseLimits;
 import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.flow.DisplayConfig;
 import in.healthconnect.ai.intent.flow.DataReference;
@@ -33,8 +35,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -46,7 +46,6 @@ import java.util.stream.Collectors;
 public class SelectStepExecutor implements FlowStepExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(SelectStepExecutor.class);
-    private static final Pattern TEMPLATE_FIELD = Pattern.compile("\\{([^}]+)\\}");
     private final ToolExecutionPort toolExecutionPort;
     private final LlmService llmService;
     private final OptionMatcher optionMatcher;
@@ -463,22 +462,10 @@ public class SelectStepExecutor implements FlowStepExecutor {
     // The shown text for an option: a {field} template when configured, else the labelKey value (else the id).
     private String optionLabel(DisplayConfig display, Map<?, ?> row, Object val) {
         if (display.template() != null && !display.template().isBlank()) {
-            return renderTemplate(display.template(), row);
+            return TemplateRenderer.render(display.template(), row);
         }
         Object lbl = display.labelKey() == null ? val : row.get(display.labelKey());
         return lbl == null ? null : String.valueOf(lbl);
-    }
-
-    // Replace each {field} in the template with that row's value (missing field -> empty).
-    private String renderTemplate(String template, Map<?, ?> row) {
-        Matcher m = TEMPLATE_FIELD.matcher(template);
-        StringBuilder sb = new StringBuilder();
-        while (m.find()) {
-            Object val = row.get(m.group(1).trim());
-            m.appendReplacement(sb, Matcher.quoteReplacement(val == null ? "" : String.valueOf(val)));
-        }
-        m.appendTail(sb);
-        return sb.toString().trim();
     }
 
     // Project the configured infoFields out of a raw option row (empty when none configured or present).
@@ -497,11 +484,15 @@ public class SelectStepExecutor implements FlowStepExecutor {
     }
 
     private OptionItem recommendOption(FlowExecutionContext context, FlowStep step, List<OptionItem> options) {
-        if (llmService == null) {
-            return null;
-        }
         String hint = buildHint(context, step);
         if (hint.isBlank()) {
+            return null;
+        }
+        OptionItem keywordMatch = matchByKeywords(step, options, hint);
+        if (keywordMatch != null) {
+            return keywordMatch;
+        }
+        if (llmService == null) {
             return null;
         }
         String optionNames = options.stream()
@@ -513,7 +504,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
                 .replace("{options}", optionNames);
 
         try {
-            LlmResponse resp = llmService.complete(prompt, List.of(), hint);
+            LlmResponse resp = llmService.complete(prompt, List.of(), hint, ResponseLimits.OPTION_PICK_TOKENS);
             if (resp == null) {
                 return null;
             }
@@ -532,6 +523,28 @@ public class SelectStepExecutor implements FlowStepExecutor {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    // Suggestion deterministic-first: kisi option ke trigger shabd hint me mil jaayein to wahi option
+    // (bina LLM ke). keywords config khaali ho to null -> upar LLM fallback chalta hai.
+    private OptionItem matchByKeywords(FlowStep step, List<OptionItem> options, String hint) {
+        Map<String, List<String>> keywords = step.recommendation().keywords();
+        if (keywords.isEmpty()) {
+            return null;
+        }
+        String haystack = hint.toLowerCase();
+        for (OptionItem option : options) {
+            List<String> triggers = keywords.get(option.label());
+            if (triggers == null) {
+                continue;
+            }
+            for (String trigger : triggers) {
+                if (trigger != null && !trigger.isBlank() && haystack.contains(trigger.toLowerCase())) {
+                    return option;
+                }
+            }
+        }
+        return null;
     }
 
     private String buildHint(FlowExecutionContext context, FlowStep step) {
@@ -575,7 +588,8 @@ public class SelectStepExecutor implements FlowStepExecutor {
                 .replace("{options}", optionsForPrompt(options))
                 .replace("{question}", question == null ? "" : question);
         String answer = "Let me know which option you'd like to choose.";
-        LlmResponse resp = llmService == null ? null : llmService.complete(prompt, List.of(), question);
+        LlmResponse resp = llmService == null ? null
+                : llmService.complete(prompt, List.of(), question, ResponseLimits.GENERAL_ANSWER_TOKENS);
         if (resp != null) {
             context.addTokenUsage(resp.usage());
             if (resp.reply() != null && !resp.reply().isBlank()) {

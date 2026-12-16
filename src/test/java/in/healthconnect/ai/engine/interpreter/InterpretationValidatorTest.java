@@ -33,35 +33,24 @@ class InterpretationValidatorTest {
     }
 
     private InterpreterContext idleContext(Map<String, List<SlotDefinition>> intentCollectSlots) {
-        return new InterpreterContext(
-                null,
-                null,
-                null,
-                null,
-                List.of(),
-                null,
-                false,
-                List.of(
+        return InterpreterContext.builder()
+                .allowedIntents(List.of(
                         new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
                         new IntentInfo("CANCEL_APPOINTMENT", "Cancel an appointment"),
                         new IntentInfo("MY_APPOINTMENTS", "View appointment history"),
-                        new IntentInfo("GENERAL", "General hospital questions")
-                ),
-                Set.of(),
-                intentCollectSlots,
-                Map.of(),
-                List.of()
-        );
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .intentExtractableSlots(intentCollectSlots)
+                .build();
     }
 
     private InterpreterContext idleContextWithHints(
             Map<String, List<SlotDefinition>> collectSlots, Map<String, List<SlotDefinition>> hintSlots) {
-        return new InterpreterContext(
-                null, null, null, null, List.of(), null, false,
-                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
-                        new IntentInfo("GENERAL", "General hospital questions")),
-                Set.of(), collectSlots, Map.of(), List.of(), hintSlots
-        );
+        return InterpreterContext.builder()
+                .allowedIntents(List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .intentExtractableSlots(collectSlots)
+                .hintableSlots(hintSlots)
+                .build();
     }
 
     @Test
@@ -87,14 +76,14 @@ class InterpretationValidatorTest {
     void allowsChangeValueForAnAlreadyChosenSelectSlot() {
         Map<String, List<SlotDefinition>> hintSlots = Map.of(
                 "BOOK_APPOINTMENT", List.of(new SlotDefinition("doctorId", ValueType.STRING)));
-        InterpreterContext ctx = new InterpreterContext(
-                "BOOK_APPOINTMENT", "confirm_appointment", StepType.CONFIRM, null,
-                List.of(), null, true,
-                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
-                        new IntentInfo("GENERAL", "General hospital questions")),
-                Set.of("doctorId"), defaultIntentCollectSlots(),
-                Map.of("doctorId", 12), List.of(), hintSlots
-        );
+        InterpreterContext ctx = InterpreterContext.builder()
+                .activeIntent("BOOK_APPOINTMENT").currentStepId("confirm_appointment")
+                .currentStepType(StepType.CONFIRM).confirmationPending(true)
+                .allowedIntents(List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .declaredSlots(Set.of("doctorId")).intentExtractableSlots(defaultIntentCollectSlots())
+                .collectedSlots(Map.of("doctorId", 12)).hintableSlots(hintSlots)
+                .build();
         InterpretationResult raw = new InterpretationResult(
                 InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "doctorId", "Rustam Ali", null, Map.of());
 
@@ -109,14 +98,14 @@ class InterpretationValidatorTest {
     void allowsValueLessChangeToReopenASelectSlot() {
         Map<String, List<SlotDefinition>> hintSlots = Map.of(
                 "BOOK_APPOINTMENT", List.of(new SlotDefinition("doctorId", ValueType.STRING)));
-        InterpreterContext ctx = new InterpreterContext(
-                "BOOK_APPOINTMENT", "confirm_appointment", StepType.CONFIRM, null,
-                List.of(), null, true,
-                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
-                        new IntentInfo("GENERAL", "General hospital questions")),
-                Set.of("doctorId"), defaultIntentCollectSlots(),
-                Map.of("doctorId", 12), List.of(), hintSlots
-        );
+        InterpreterContext ctx = InterpreterContext.builder()
+                .activeIntent("BOOK_APPOINTMENT").currentStepId("confirm_appointment")
+                .currentStepType(StepType.CONFIRM).confirmationPending(true)
+                .allowedIntents(List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .declaredSlots(Set.of("doctorId")).intentExtractableSlots(defaultIntentCollectSlots())
+                .collectedSlots(Map.of("doctorId", 12)).hintableSlots(hintSlots)
+                .build();
         // "change the doctor" with no new name yet -> value null, still a valid re-open request.
         InterpretationResult raw = new InterpretationResult(
                 InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "doctorId", null, null, Map.of());
@@ -132,15 +121,15 @@ class InterpretationValidatorTest {
     void allowsChangeToResetTheSelectStepCurrentlyBeingChosen() {
         Map<String, List<SlotDefinition>> hintSlots = Map.of(
                 "BOOK_APPOINTMENT", List.of(new SlotDefinition("doctorId", ValueType.STRING)));
-        InterpreterContext ctx = new InterpreterContext(
-                "BOOK_APPOINTMENT", "select_doctor", StepType.SELECT, "doctorId",
-                List.of(new OptionItem("1", "Rahul Sharma"), new OptionItem("2", "Rahul Sharma")),
-                null, false,
-                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
-                        new IntentInfo("GENERAL", "General hospital questions")),
-                Set.of("doctorId"), defaultIntentCollectSlots(),
-                Map.of(), List.of(), hintSlots
-        );
+        InterpreterContext ctx = InterpreterContext.builder()
+                .activeIntent("BOOK_APPOINTMENT").currentStepId("select_doctor")
+                .currentStepType(StepType.SELECT).expectedSlot("doctorId")
+                .availableOptions(List.of(new OptionItem("1", "Rahul Sharma"), new OptionItem("2", "Rahul Sharma")))
+                .allowedIntents(List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .declaredSlots(Set.of("doctorId")).intentExtractableSlots(defaultIntentCollectSlots())
+                .hintableSlots(hintSlots)
+                .build();
         // "show me other doctors" while still choosing -> CHANGE_VALUE for doctorId, before it has been set.
         InterpretationResult raw = new InterpretationResult(
                 InterpretationAction.CHANGE_VALUE, "BOOK_APPOINTMENT", "doctorId", null, null, Map.of());
@@ -159,25 +148,20 @@ class InterpretationValidatorTest {
             OptionItem pendingSuggestion,
             Map<String, Object> collectedSlots
     ) {
-        return new InterpreterContext(
-                "BOOK_APPOINTMENT",
-                "step_1",
-                stepType,
-                expectedSlot,
-                List.of(new OptionItem("10", "Cardiology"), new OptionItem("20", "Neurology")),
-                pendingSuggestion,
-                confirmationPending,
-                List.of(
+        return InterpreterContext.builder()
+                .activeIntent("BOOK_APPOINTMENT").currentStepId("step_1")
+                .currentStepType(stepType).expectedSlot(expectedSlot)
+                .availableOptions(List.of(new OptionItem("10", "Cardiology"), new OptionItem("20", "Neurology")))
+                .pendingSuggestion(pendingSuggestion).confirmationPending(confirmationPending)
+                .allowedIntents(List.of(
                         new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
                         new IntentInfo("CANCEL_APPOINTMENT", "Cancel an appointment"),
                         new IntentInfo("MY_APPOINTMENTS", "View appointment history"),
-                        new IntentInfo("GENERAL", "General hospital questions")
-                ),
-                Set.of("appointmentReason", "date", "specialtyId", "doctors", "doctorId", "booking"),
-                defaultIntentCollectSlots(),
-                collectedSlots,
-                List.of()
-        );
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .declaredSlots(Set.of("appointmentReason", "date", "specialtyId", "doctors", "doctorId", "booking"))
+                .intentExtractableSlots(defaultIntentCollectSlots())
+                .collectedSlots(collectedSlots)
+                .build();
     }
 
     @Test
@@ -230,23 +214,12 @@ class InterpretationValidatorTest {
 
     @Test
     void rejectsNonGeneralIntentWithoutFlowEntryEvenIfPresentInAllowedIntents() {
-        InterpreterContext inconsistentCtx = new InterpreterContext(
-                null,
-                null,
-                null,
-                null,
-                List.of(),
-                null,
-                false,
-                List.of(
+        InterpreterContext inconsistentCtx = InterpreterContext.builder()
+                .allowedIntents(List.of(
                         new IntentInfo("MY_APPOINTMENTS", "View appointments"),
-                        new IntentInfo("GENERAL", "General")
-                ),
-                Set.of(),
-                Map.of("GENERAL", List.of()),
-                Map.of(),
-                List.of()
-        );
+                        new IntentInfo("GENERAL", "General")))
+                .intentExtractableSlots(Map.of("GENERAL", List.of()))
+                .build();
         InterpretationResult startNoFlow = new InterpretationResult(
                 InterpretationAction.START_INTENT, "MY_APPOINTMENTS", null, null, null, Map.of());
         InterpretationValidator.ValidationOutcome outcome = validator.validateDetailed(startNoFlow, inconsistentCtx);
@@ -313,14 +286,14 @@ class InterpretationValidatorTest {
     void capturesHintMentionNamedAlongsideAProvideInputAnswer() {
         Map<String, List<SlotDefinition>> hintSlots = Map.of(
                 "BOOK_APPOINTMENT", List.of(new SlotDefinition("startTime", ValueType.TIME)));
-        InterpreterContext ctx = new InterpreterContext(
-                "BOOK_APPOINTMENT", "collect_date", StepType.COLLECT, "date",
-                List.of(), null, false,
-                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
-                        new IntentInfo("GENERAL", "General hospital questions")),
-                Set.of("date"), defaultIntentCollectSlots(),
-                Map.of(), List.of(), hintSlots
-        );
+        InterpreterContext ctx = InterpreterContext.builder()
+                .activeIntent("BOOK_APPOINTMENT").currentStepId("collect_date")
+                .currentStepType(StepType.COLLECT).expectedSlot("date")
+                .allowedIntents(List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .declaredSlots(Set.of("date")).intentExtractableSlots(defaultIntentCollectSlots())
+                .hintableSlots(hintSlots)
+                .build();
         // "tomorrow at 10am" answers the date but also names a time for a later HINT slot.
         InterpretationResult raw = new InterpretationResult(
                 InterpretationAction.PROVIDE_INPUT, "BOOK_APPOINTMENT", "date", "tomorrow", null,
@@ -489,14 +462,16 @@ class InterpretationValidatorTest {
     void capturesHintMentionWhenAcceptingASuggestion() {
         Map<String, List<SlotDefinition>> hintSlots = Map.of(
                 "BOOK_APPOINTMENT", List.of(new SlotDefinition("startTime", ValueType.TIME)));
-        InterpreterContext ctx = new InterpreterContext(
-                "BOOK_APPOINTMENT", "select_specialty", StepType.SELECT, "specialtyId",
-                List.of(new OptionItem("10", "Cardiology")), new OptionItem("30", "Dermatology"), false,
-                List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
-                        new IntentInfo("GENERAL", "General hospital questions")),
-                Set.of("specialtyId"), defaultIntentCollectSlots(),
-                Map.of(), List.of(), hintSlots
-        );
+        InterpreterContext ctx = InterpreterContext.builder()
+                .activeIntent("BOOK_APPOINTMENT").currentStepId("select_specialty")
+                .currentStepType(StepType.SELECT).expectedSlot("specialtyId")
+                .availableOptions(List.of(new OptionItem("10", "Cardiology")))
+                .pendingSuggestion(new OptionItem("30", "Dermatology"))
+                .allowedIntents(List.of(new IntentInfo("BOOK_APPOINTMENT", "Book an appointment"),
+                        new IntentInfo("GENERAL", "General hospital questions")))
+                .declaredSlots(Set.of("specialtyId")).intentExtractableSlots(defaultIntentCollectSlots())
+                .hintableSlots(hintSlots)
+                .build();
         // "ok go ahead, book it for tomorrow at 10am" accepts Dermatology AND names a date (COLLECT slot)
         // plus a time (HINT slot) for later steps.
         InterpretationResult raw = new InterpretationResult(

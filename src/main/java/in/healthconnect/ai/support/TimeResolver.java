@@ -34,11 +34,12 @@ public class TimeResolver {
     }
 
     // Strip filler around the time: "at/around/by" before, Hindi particles "ka/ko/baje..." after.
+    // Particle bina space ke bhi hat jaata hai ("11baje" -> "11"), isliye \\s* (space optional).
     private static String clean(String text) {
         return text.trim().toLowerCase(Locale.ENGLISH)
                 .replace("o'clock", "")
                 .replaceAll("^(at|around|by|on|the)\\s+", "")
-                .replaceAll("\\s+(ka|ke|ki|ko|pe|par|baje|wala|wale|wali)$", "")
+                .replaceAll("\\s*(ka|ke|ki|ko|pe|par|baje|wala|wale|wali)$", "")
                 .trim();
     }
 
@@ -52,6 +53,9 @@ public class TimeResolver {
     }
 
     private static String tryDeterministic(String text) {
+        // "baje"/"o'clock" matlab ghanta explicit hai -> bare hour 1-12 ko us daytime hour ki tarah lo.
+        boolean oclock = text.toLowerCase(Locale.ENGLISH).contains("baje")
+                || text.toLowerCase(Locale.ENGLISH).contains("o'clock");
         String cleaned = clean(text);
         switch (cleaned) {
             case "noon", "12 noon", "midday", "dopahar" -> {
@@ -61,12 +65,12 @@ public class TimeResolver {
                 return "00:00";
             }
             default -> {
-                return parseTime(cleaned);
+                return parseTime(cleaned, oclock);
             }
         }
     }
 
-    private static String parseTime(String cleaned) {
+    private static String parseTime(String cleaned, boolean oclock) {
         String amPm = fromAmPm(cleaned);
         if (amPm != null) {
             return amPm;
@@ -76,7 +80,7 @@ public class TimeResolver {
             return hourMinute;
         }
         String military = fromMilitary(cleaned);
-        return military != null ? military : fromBareHour(cleaned);
+        return military != null ? military : fromBareHour(cleaned, oclock);
     }
 
     // "2pm", "2:30 pm", "12am" (-> 00:00), "12pm" (-> 12:00).
@@ -115,14 +119,18 @@ public class TimeResolver {
         return build(digits / 100, digits % 100);
     }
 
-    // A bare hour only when unambiguously 24-hour (0 or >12), e.g. "14" -> 14:00; 1-12 stays ambiguous.
-    private static String fromBareHour(String text) {
+    // Bare hour: unambiguously 24-hour (0 ya >12) hamesha chalta hai ("14" -> 14:00). 1-12 tabhi jab
+    // "baje"/"o'clock" diya ho ("11 baje" -> 11:00); warna ambiguous maana jaata hai (null -> LLM).
+    private static String fromBareHour(String text, boolean oclock) {
         Matcher m = BARE_HOUR.matcher(text);
         if (!m.matches()) {
             return null;
         }
         int hour = Integer.parseInt(m.group(1));
-        return (hour == 0 || hour > 12) ? build(hour, 0) : null;
+        if (hour == 0 || hour > 12) {
+            return build(hour, 0);
+        }
+        return oclock ? build(hour, 0) : null;
     }
 
     private static String build(int hour, int minute) {

@@ -3,6 +3,7 @@ package in.healthconnect.ai.engine.interpreter;
 import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.intent.flow.StepType;
 import in.healthconnect.ai.intent.flow.ValueType;
+import lombok.Builder;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,12 +12,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Read-only snapshot of conversation and flow state passed to {@link MessageInterpreter}
- * and {@link InterpretationValidator}.
- * <p>
- * Separates {@code intentExtractableSlots} (patient-input {@code COLLECT} slots per enabled intent)
- * from {@code declaredSlots} (all active-flow state keys including {@code saveAs} outputs).
+ * Conversation + flow state ka read-only snapshot, jo MessageInterpreter aur InterpretationValidator
+ * ko diya jaata hai. Builder se banao (13 fields positional nahi).
+ * intentExtractableSlots = har enabled intent ke patient-input COLLECT slots; declaredSlots = active-flow
+ * ke saare state keys (saveAs outputs samet).
  */
+@Builder
 public record InterpreterContext(
         String activeIntent,
         String currentStepId,
@@ -40,85 +41,6 @@ public record InterpreterContext(
         collectedSlots = copyNonNullEntries(collectedSlots);
         recentHistory = recentHistory == null ? List.of() : List.copyOf(recentHistory);
         hintableSlots = copyIntentSlots(hintableSlots);
-    }
-
-    // Back-compat constructor (pre-hintableSlots): defaults SELECT hint slots to none.
-    public InterpreterContext(
-            String activeIntent,
-            String currentStepId,
-            StepType currentStepType,
-            String expectedSlot,
-            List<OptionItem> availableOptions,
-            OptionItem pendingSuggestion,
-            boolean confirmationPending,
-            List<IntentInfo> allowedIntents,
-            Set<String> declaredSlots,
-            Map<String, List<SlotDefinition>> intentExtractableSlots,
-            Map<String, Object> collectedSlots,
-            List<ChatTurn> recentHistory
-    ) {
-        this(
-                activeIntent, currentStepId, currentStepType, expectedSlot, availableOptions,
-                pendingSuggestion, confirmationPending, allowedIntents, declaredSlots,
-                intentExtractableSlots, collectedSlots, recentHistory, Map.of()
-        );
-    }
-
-    public InterpreterContext(
-            String activeIntent,
-            String currentStepId,
-            StepType currentStepType,
-            String expectedSlot,
-            List<OptionItem> availableOptions,
-            OptionItem pendingSuggestion,
-            boolean confirmationPending,
-            List<IntentInfo> allowedIntents,
-            Set<String> declaredSlots,
-            Map<String, Object> collectedSlots,
-            List<ChatTurn> recentHistory
-    ) {
-        this(
-                activeIntent,
-                currentStepId,
-                currentStepType,
-                expectedSlot,
-                availableOptions,
-                pendingSuggestion,
-                confirmationPending,
-                allowedIntents,
-                declaredSlots,
-                Map.of(),
-                collectedSlots,
-                recentHistory
-        );
-    }
-
-    public InterpreterContext(
-            String activeIntent,
-            String currentStepId,
-            StepType currentStepType,
-            String expectedSlot,
-            List<OptionItem> availableOptions,
-            OptionItem pendingSuggestion,
-            boolean confirmationPending,
-            List<IntentInfo> allowedIntents,
-            Set<String> declaredSlots,
-            List<ChatTurn> recentHistory
-    ) {
-        this(
-                activeIntent,
-                currentStepId,
-                currentStepType,
-                expectedSlot,
-                availableOptions,
-                pendingSuggestion,
-                confirmationPending,
-                allowedIntents,
-                declaredSlots,
-                Map.of(),
-                Map.of(),
-                recentHistory
-        );
     }
 
     private static Map<String, List<SlotDefinition>> copyIntentSlots(Map<String, List<SlotDefinition>> source) {

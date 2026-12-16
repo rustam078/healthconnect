@@ -41,20 +41,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FlowStepExecutorsTest {
 
     private FlowExecutionContext emptyCtx(String stepId) {
-        return new FlowExecutionContext(
-                1, "user-1", "BOOK_APPOINTMENT",
-                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of()),
-                stepId, new HashMap<>(), new HashMap<>(), List.of(),
-                null, null, false, Map.of(), null, ""
-        );
+        return FlowExecutionContext.builder()
+                .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of()))
+                .currentStepId(stepId)
+                .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
+                .rawUserMessage("")
+                .build();
     }
 
     private FlowStep collectStep(String id, String slot, ValueType type, Boolean required, String prompt) {
-        return new FlowStep(
-                id, StepType.COLLECT, slot, type, required, prompt,
-                null, null, null, null, null, null, null,
-                null, null, null, null, null
-        );
+        return FlowStep.builder()
+                .id(id).type(StepType.COLLECT).slot(slot).valueType(type).required(required).prompt(prompt)
+                .build();
     }
 
     @Test
@@ -117,12 +116,10 @@ class FlowStepExecutorsTest {
         CollectStepExecutor collect = new CollectStepExecutor(new DateResolver(), new TimeResolver());
         List<String> variants = List.of(
                 "Which date?", "Pick a date", "What date works?", "Choose a date", "Your preferred date?");
-        FlowStep dateStep = new FlowStep(
-                "collect_date", StepType.COLLECT, "date", ValueType.DATE, true, null,
-                null, null, null, null, null, null, null,
-                null, null, null, null, null,
-                null, null, null, variants
-        );
+        FlowStep dateStep = FlowStep.builder()
+                .id("collect_date").type(StepType.COLLECT).slot("date").valueType(ValueType.DATE).required(true)
+                .prompts(variants)
+                .build();
 
         StepExecutionResult res = collect.execute(emptyCtx("collect_date"), dateStep);
 
@@ -138,15 +135,13 @@ class FlowStepExecutorsTest {
                 "ok");
         SelectStepExecutor select = new SelectStepExecutor(
                 toolPort, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep doctorStep = new FlowStep(
-                "select_doctor", StepType.SELECT, null, null, true, "Choose a doctor:",
-                SelectMode.CHOOSE,
-                new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null),
-                null,
-                new DisplayConfig("name", "doctorId", "Dr {name} - {qualification} ₹{consultationFee}"),
-                "doctorId", null, null,
-                null, null, null, null, null, null
-        );
+        FlowStep doctorStep = FlowStep.builder()
+                .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null))
+                .display(new DisplayConfig("name", "doctorId", "Dr {name} - {qualification} ₹{consultationFee}"))
+                .saveAs("doctorId")
+                .build();
 
         StepExecutionResult res = select.execute(emptyCtx("select_doctor"), doctorStep);
 
@@ -158,14 +153,12 @@ class FlowStepExecutorsTest {
     void selectBuildsOptionsFromConstantInlineList() {
         SelectStepExecutor select = new SelectStepExecutor(
                 (n, i, c) -> null, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep genderStep = new FlowStep(
-                "select_gender", StepType.SELECT, null, null, true, "Select gender:",
-                SelectMode.CHOOSE,
-                new OptionsConfig(OptionSource.CONSTANT, null, null, null, List.of("Male", "Female", "Other")),
-                null, null,
-                "gender", null, null,
-                null, null, null, null, null, null
-        );
+        FlowStep genderStep = FlowStep.builder()
+                .id("select_gender").type(StepType.SELECT).required(true).prompt("Select gender:")
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.CONSTANT, null, null, null, List.of("Male", "Female", "Other")))
+                .saveAs("gender")
+                .build();
         FlowExecutionContext ctx = emptyCtx("select_gender");
 
         StepExecutionResult shown = select.execute(ctx, genderStep);
@@ -186,21 +179,21 @@ class FlowStepExecutorsTest {
         SelectStepExecutor select = new SelectStepExecutor(
                 emptyTool, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep dateStep = collectStep("collect_date", "date", ValueType.DATE, true, "Which date?");
-        FlowStep doctorStep = new FlowStep(
-                "select_doctor", StepType.SELECT, null, null, true, "Choose a doctor:",
-                SelectMode.CHOOSE,
-                new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null),
-                null, new DisplayConfig("name", "doctorId"),
-                "doctorId", null, null,
-                null, null, null, null, null,
-                null, "No doctors for that date.", "collect_date"
-        );
-        FlowExecutionContext ctx = new FlowExecutionContext(
-                1, "user-1", "BOOK_APPOINTMENT",
-                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(dateStep, doctorStep)),
-                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
-                null, null, false, Map.of(), null, ""
-        );
+        FlowStep doctorStep = FlowStep.builder()
+                .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null))
+                .display(new DisplayConfig("name", "doctorId"))
+                .saveAs("doctorId")
+                .emptyMessage("No doctors for that date.").onEmptyGoTo("collect_date")
+                .build();
+        FlowExecutionContext ctx = FlowExecutionContext.builder()
+                .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(dateStep, doctorStep)))
+                .currentStepId("select_doctor")
+                .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
+                .rawUserMessage("")
+                .build();
 
         StepExecutionResult res = select.execute(ctx, doctorStep);
 
@@ -221,31 +214,29 @@ class FlowStepExecutorsTest {
         String[] capturedPrompt = new String[1];
         LlmService stubLlm = new LlmService(null) {
             @Override
-            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
                 capturedPrompt[0] = systemPrompt;
                 return new LlmResponse("Option A has MBBS, MD (8 years); Option B has MBBS, DNB (5 years).", TokenUsage.none());
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
                 toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep doctorStep = new FlowStep(
-                "select_doctor", StepType.SELECT, null, null, true, "Which doctor would you like?",
-                SelectMode.CHOOSE,
-                new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null),
-                null,
-                new DisplayConfig("name", "doctorId"),
-                "doctorId", null, null,
-                null, null, null, null, null,
-                List.of("qualification", "experienceYears")
-        );
-        FlowExecutionContext ctx = new FlowExecutionContext(
-                1, "user-1", "BOOK_APPOINTMENT",
-                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(doctorStep)),
-                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
-                null, null, false, Map.of(),
-                new InterpretationResult(InterpretationAction.ASK_QUESTION, "BOOK_APPOINTMENT", null, null, null, Map.of()),
-                "can i get more info about both doctors so i can decide"
-        );
+        FlowStep doctorStep = FlowStep.builder()
+                .id("select_doctor").type(StepType.SELECT).required(true).prompt("Which doctor would you like?")
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null))
+                .display(new DisplayConfig("name", "doctorId"))
+                .saveAs("doctorId")
+                .infoFields(List.of("qualification", "experienceYears"))
+                .build();
+        FlowExecutionContext ctx = FlowExecutionContext.builder()
+                .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(doctorStep)))
+                .currentStepId("select_doctor")
+                .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
+                .interpretation(new InterpretationResult(InterpretationAction.ASK_QUESTION, "BOOK_APPOINTMENT", null, null, null, Map.of()))
+                .rawUserMessage("can i get more info about both doctors so i can decide")
+                .build();
 
         StepExecutionResult res = select.execute(ctx, doctorStep);
 
@@ -271,15 +262,13 @@ class FlowStepExecutorsTest {
         };
         SelectStepExecutor select = new SelectStepExecutor(
                 toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep chooseStep = new FlowStep(
-                "select_spec", StepType.SELECT, null, null, true, null,
-                SelectMode.CHOOSE,
-                new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null),
-                null,
-                new DisplayConfig("name", "id"),
-                "specialtyId", null, null,
-                null, null, null, null, null
-        );
+        FlowStep chooseStep = FlowStep.builder()
+                .id("select_spec").type(StepType.SELECT).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null))
+                .display(new DisplayConfig("name", "id"))
+                .saveAs("specialtyId")
+                .build();
 
         // Exact hint -> auto-selected, step skipped, hint consumed
         FlowExecutionContext hitCtx = emptyCtx("select_spec");
@@ -309,11 +298,12 @@ class FlowStepExecutorsTest {
         };
         SelectStepExecutor select = new SelectStepExecutor(
                 timePort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep timeStep = new FlowStep(
-                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
-                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "slots", null, null),
-                null, null, "startTime", null, null, null, null, null, null, null
-        );
+        FlowStep timeStep = FlowStep.builder()
+                .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "slots", null, null))
+                .saveAs("startTime")
+                .build();
 
         // Hint not available now -> ask, but the preference SURVIVES for a later retry
         FlowExecutionContext noneCtx = emptyCtx("select_time");
@@ -342,11 +332,12 @@ class FlowStepExecutorsTest {
         };
         SelectStepExecutor select = new SelectStepExecutor(
                 timePort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep timeStep = new FlowStep(
-                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
-                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "slots", null, null),
-                null, null, "startTime", null, null, null, null, null, null, null
-        );
+        FlowStep timeStep = FlowStep.builder()
+                .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "slots", null, null))
+                .saveAs("startTime")
+                .build();
 
         // Existing value still in the fresh options -> kept, no re-ask
         FlowExecutionContext keepCtx = emptyCtx("select_time");
@@ -378,22 +369,26 @@ class FlowStepExecutorsTest {
         SelectStepExecutor select = new SelectStepExecutor(
                 port, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
 
-        FlowStep selectDoctor = new FlowStep(
-                "select_doctor", StepType.SELECT, null, null, true, null,
-                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "find_docs", null, null),
-                null, new DisplayConfig("name", "doctorId"), "doctorId", null, null,
-                null, null, null, null, null);
-        FlowStep selectTime = new FlowStep(
-                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
-                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "find_docs", null, null),
-                null, null, "startTime", null, "slots",
-                null, null, null, null, null);
+        FlowStep selectDoctor = FlowStep.builder()
+                .id("select_doctor").type(StepType.SELECT).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "find_docs", null, null))
+                .display(new DisplayConfig("name", "doctorId")).saveAs("doctorId")
+                .build();
+        FlowStep selectTime = FlowStep.builder()
+                .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "find_docs", null, null))
+                .saveAs("startTime").childrenPath("slots")
+                .build();
 
-        FlowExecutionContext ctx = new FlowExecutionContext(
-                1, "user-1", "BOOK_APPOINTMENT",
-                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)),
-                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
-                null, null, false, Map.of(), null, "", new HashMap<>(Map.of("startTime", "11am")));
+        FlowExecutionContext ctx = FlowExecutionContext.builder()
+                .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)))
+                .currentStepId("select_doctor")
+                .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
+                .rawUserMessage("").hints(new HashMap<>(Map.of("startTime", "11am")))
+                .build();
 
         // Only a time stated -> doctors are narrowed to those free at that time
         StepExecutionResult res = select.execute(ctx, selectDoctor);
@@ -403,12 +398,13 @@ class FlowStepExecutorsTest {
 
         // A specific doctor is also named -> honour the doctor (no time-filter), even if that doctor
         // lacks the stated time; the time is resolved later at the time step.
-        FlowExecutionContext doctorCtx = new FlowExecutionContext(
-                1, "user-1", "BOOK_APPOINTMENT",
-                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)),
-                "select_doctor", new HashMap<>(), new HashMap<>(), List.of(),
-                null, null, false, Map.of(), null, "",
-                new HashMap<>(Map.of("startTime", "11am", "doctorId", "Rustam Ali")));
+        FlowExecutionContext doctorCtx = FlowExecutionContext.builder()
+                .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)))
+                .currentStepId("select_doctor")
+                .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
+                .rawUserMessage("").hints(new HashMap<>(Map.of("startTime", "11am", "doctorId", "Rustam Ali")))
+                .build();
         StepExecutionResult picked = select.execute(doctorCtx, selectDoctor);
         assertThat(picked.status()).isEqualTo(Status.CONTINUE);
         assertThat(doctorCtx.getCollectedSlots().get("doctorId")).isEqualTo(2);
@@ -425,11 +421,12 @@ class FlowStepExecutorsTest {
                     }
                 },
                 new OptionMatcher(new TimeResolver(), new DateResolver()));
-        FlowStep timeStep = new FlowStep(
-                "select_time", StepType.SELECT, null, ValueType.TIME, true, null,
-                SelectMode.CHOOSE, new OptionsConfig(OptionSource.TOOL, "slots", null, null),
-                null, null, "startTime", null, null, null, null, null, null, null
-        );
+        FlowStep timeStep = FlowStep.builder()
+                .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.TOOL, "slots", null, null))
+                .saveAs("startTime")
+                .build();
         FlowExecutionContext ctx = emptyCtx("select_time");
         ctx.setAvailableOptions(List.of(
                 new OptionItem("09:00:00", "09:00:00"),
@@ -445,6 +442,43 @@ class FlowStepExecutorsTest {
     }
 
     @Test
+    void selectSuggestsByKeywordWithoutCallingLlm() {
+        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
+                true,
+                List.of(
+                        Map.of("id", 3, "name", "Neurology"),
+                        Map.of("id", 5, "name", "Cardiology")
+                ),
+                "ok"
+        );
+        // Agar LLM call hua to test fail - deterministic match ko bina LLM ke chalna chahiye.
+        LlmService failingLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
+                throw new AssertionError("LLM should not be called when a keyword matches");
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                toolPort, failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+
+        FlowStep suggestStep = FlowStep.builder()
+                .id("select_spec").type(StepType.SELECT).required(true)
+                .mode(SelectMode.SUGGEST)
+                .options(new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null))
+                .recommendation(new RecommendationConfig(
+                        List.of("appointmentReason"), Map.of("Neurology", List.of("headache", "sar dard"))))
+                .display(new DisplayConfig("name", "id"))
+                .saveAs("specialtyId")
+                .build();
+        FlowExecutionContext ctx = emptyCtx("select_spec");
+        ctx.getCollectedSlots().put("appointmentReason", "mujhe sar dard hai");
+
+        StepExecutionResult suggested = select.execute(ctx, suggestStep);
+        assertThat(suggested.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(ctx.getPendingSuggestion()).isEqualTo(new OptionItem("3", "Neurology"));
+    }
+
+    @Test
     void selectHandlesChooseAndSuggestAcceptRejectAndFiltering() {
         ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
                 true,
@@ -456,22 +490,21 @@ class FlowStepExecutorsTest {
         );
         LlmService stubLlm = new LlmService(null) {
             @Override
-            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
                 return new LlmResponse("Neurology", TokenUsage.none());
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
                 toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
 
-        FlowStep suggestStep = new FlowStep(
-                "select_spec", StepType.SELECT, null, null, true, null,
-                SelectMode.SUGGEST,
-                new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null),
-                new RecommendationConfig(List.of("appointmentReason")),
-                new DisplayConfig("name", "id"),
-                "specialtyId", null, null,
-                null, null, null, null, null
-        );
+        FlowStep suggestStep = FlowStep.builder()
+                .id("select_spec").type(StepType.SELECT).required(true)
+                .mode(SelectMode.SUGGEST)
+                .options(new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null))
+                .recommendation(new RecommendationConfig(List.of("appointmentReason")))
+                .display(new DisplayConfig("name", "id"))
+                .saveAs("specialtyId")
+                .build();
         FlowExecutionContext ctx = emptyCtx("select_spec");
         ctx.getCollectedSlots().put("appointmentReason", "headache");
 
@@ -515,24 +548,23 @@ class FlowStepExecutorsTest {
         FilterConfig filter = new FilterConfig();
         filter.setField("doctorId");
         filter.setEquals(new DataReference(ValueSource.SLOT, "doctorId", null, null));
-        FlowStep findDoctorsStep = new FlowStep(
-                "find_doctors", StepType.TOOL, null, null, null, null,
-                null, null, null, null, "doctors", null, null,
-                "find_available_doctors", Map.of(), false, null, null
-        );
-        FlowStep timeStep = new FlowStep(
-                "select_time", StepType.SELECT, null, null, true, null,
-                SelectMode.CHOOSE,
-                new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", "doctors"),
-                null, null, "startTime", filter, "slots",
-                null, null, null, null, null
-        );
-        FlowExecutionContext timeCtx = new FlowExecutionContext(
-                1, "user-1", "BOOK_APPOINTMENT",
-                new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(findDoctorsStep, timeStep)),
-                "select_time", new HashMap<>(), new HashMap<>(), List.of(),
-                null, null, false, Map.of(), null, ""
-        );
+        FlowStep findDoctorsStep = FlowStep.builder()
+                .id("find_doctors").type(StepType.TOOL).saveAs("doctors")
+                .tool("find_available_doctors").inputs(Map.of()).requiresConfirmation(false)
+                .build();
+        FlowStep timeStep = FlowStep.builder()
+                .id("select_time").type(StepType.SELECT).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", "doctors"))
+                .saveAs("startTime").filter(filter).childrenPath("slots")
+                .build();
+        FlowExecutionContext timeCtx = FlowExecutionContext.builder()
+                .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(findDoctorsStep, timeStep)))
+                .currentStepId("select_time")
+                .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
+                .rawUserMessage("")
+                .build();
         timeCtx.getCollectedSlots().put("doctorId", 15);
         timeCtx.getStepOutputs().put("find_doctors", List.of(
                 Map.of("doctorId", 15, "name", "Dr. Rao", "slots", List.of("10:00", "10:30")),
@@ -555,16 +587,14 @@ class FlowStepExecutorsTest {
         };
         ToolStepExecutor executor = new ToolStepExecutor(port);
 
-        FlowStep writeStep = new FlowStep(
-                "book_step", StepType.TOOL, null, null, null, null,
-                null, null, null, null, "booking", null, null,
-                "book_appointment",
-                Map.of(
+        FlowStep writeStep = FlowStep.builder()
+                .id("book_step").type(StepType.TOOL).saveAs("booking")
+                .tool("book_appointment")
+                .inputs(Map.of(
                         "doctorId", new DataReference(ValueSource.SLOT, "doctorId", null, null),
-                        "source", new DataReference(ValueSource.CONSTANT, null, null, "AI")
-                ),
-                true, null, null
-        );
+                        "source", new DataReference(ValueSource.CONSTANT, null, null, "AI")))
+                .requiresConfirmation(true)
+                .build();
 
         // Missing input -> FAILED
         FlowExecutionContext missingInputCtx = emptyCtx("book_step");
@@ -589,24 +619,21 @@ class FlowStepExecutorsTest {
         assertThat(confirmedCtx.isConfirmationGrantedForTurn()).isFalse();
 
         // Tool failure -> FAILED
-        FlowStep failStep = new FlowStep(
-                "fail_step", StepType.TOOL, null, null, null, null,
-                null, null, null, null, "out", null, null,
-                "fail_tool", Map.of(), false, null, null
-        );
+        FlowStep failStep = FlowStep.builder()
+                .id("fail_step").type(StepType.TOOL).saveAs("out")
+                .tool("fail_tool").inputs(Map.of()).requiresConfirmation(false)
+                .build();
         assertThat(executor.execute(emptyCtx("fail_step"), failStep).status()).isEqualTo(Status.FAILED);
     }
 
     @Test
     void confirmShowsFriendlyLabelsNotIdsAndFormatsTimeAndDate() {
         ConfirmStepExecutor confirm = new ConfirmStepExecutor();
-        FlowStep confirmStep = new FlowStep(
-                "confirm", StepType.CONFIRM, null, null, null, null,
-                null, null, null, null, null, null, null,
-                null, null, null,
-                "Please confirm:",
-                List.of("specialtyId", "startTime", "date")
-        );
+        FlowStep confirmStep = FlowStep.builder()
+                .id("confirm").type(StepType.CONFIRM)
+                .message("Please confirm:")
+                .summary(List.of("specialtyId", "startTime", "date"))
+                .build();
         FlowExecutionContext ctx = emptyCtx("confirm");
         ctx.getCollectedSlots().put("specialtyId", 1);
         ctx.putSelectionLabel("specialtyId", "Cardiology");
@@ -625,13 +652,11 @@ class FlowStepExecutorsTest {
         ConfirmStepExecutor confirm = new ConfirmStepExecutor();
         RespondStepExecutor respond = new RespondStepExecutor();
 
-        FlowStep confirmStep = new FlowStep(
-                "confirm", StepType.CONFIRM, null, null, null, null,
-                null, null, null, null, null, null, null,
-                null, null, null,
-                "Confirm booking for {{appointmentReason}}?",
-                List.of("appointmentReason", "date")
-        );
+        FlowStep confirmStep = FlowStep.builder()
+                .id("confirm").type(StepType.CONFIRM)
+                .message("Confirm booking for {{appointmentReason}}?")
+                .summary(List.of("appointmentReason", "date"))
+                .build();
         FlowExecutionContext ctx = emptyCtx("confirm");
         ctx.getCollectedSlots().put("appointmentReason", "headache");
         ctx.getCollectedSlots().put("date", "2026-12-06");
@@ -661,12 +686,10 @@ class FlowStepExecutorsTest {
         assertThat(ctx.isConfirmationGrantedForTurn()).isTrue();
 
         // Respond renders placeholders and completes
-        FlowStep respondStep = new FlowStep(
-                "done", StepType.RESPOND, null, null, null, null,
-                null, null, null, null, null, null, null,
-                null, null, null,
-                "Booked for {{date}} ({{appointmentReason}}).", null
-        );
+        FlowStep respondStep = FlowStep.builder()
+                .id("done").type(StepType.RESPOND)
+                .message("Booked for {{date}} ({{appointmentReason}}).")
+                .build();
         StepExecutionResult completed = respond.execute(ctx, respondStep);
         assertThat(completed.status()).isEqualTo(Status.COMPLETED);
         assertThat(completed.message()).isEqualTo("Booked for 2026-12-06 (headache).");

@@ -123,21 +123,21 @@ public class InterpreterContextBuilder {
                 pendingSuggestion != null ? pendingSuggestion.id() : null,
                 confirmationPending);
 
-        return new InterpreterContext(
-                activeIntent,
-                currentStepId,
-                currentStepType,
-                expectedSlot,
-                availableOptions,
-                pendingSuggestion,
-                confirmationPending,
-                allowedIntents,
-                activeFlowStateKeys,
-                intentExtractableSlots,
-                collectedSlots,
-                recentHistory,
-                hintableSlots
-        );
+        return InterpreterContext.builder()
+                .activeIntent(activeIntent)
+                .currentStepId(currentStepId)
+                .currentStepType(currentStepType)
+                .expectedSlot(expectedSlot)
+                .availableOptions(availableOptions)
+                .pendingSuggestion(pendingSuggestion)
+                .confirmationPending(confirmationPending)
+                .allowedIntents(allowedIntents)
+                .declaredSlots(activeFlowStateKeys)
+                .intentExtractableSlots(intentExtractableSlots)
+                .collectedSlots(collectedSlots)
+                .recentHistory(recentHistory)
+                .hintableSlots(hintableSlots)
+                .build();
     }
 
     private void resolveCandidateIntentsAndSlots(

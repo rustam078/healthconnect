@@ -160,6 +160,13 @@ class FlowExecutionEngineTest {
         final FlowExecutionEngine engine;
         boolean failBookingTool = false;
 
+        // Ek turn chalane ka shortcut: engine ke FlowTurn ko builder se banata hai (test ke liye readable).
+        FlowExecutionResult run(String message, ResumedConversationState resumed, InterpretationOutcome outcome) {
+            return engine.process(FlowTurn.builder()
+                    .conversation(conversations.get(1)).userRef("patient-1").userMessage(message)
+                    .resumed(resumed).recentHistory(List.of()).outcome(outcome).build());
+        }
+
         EngineHarness() {
             this(15);
         }
@@ -224,7 +231,7 @@ class FlowExecutionEngineTest {
 
             LlmService stubLlm = new LlmService(null) {
                 @Override
-                public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+                public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
                     if (systemPrompt.contains("Choose the SINGLE best option")) {
                         return new LlmResponse("Neurology", TokenUsage.none());
                     }
@@ -305,9 +312,9 @@ class FlowExecutionEngineTest {
         AiConversation conv = h.seedDefaults();
 
         // Turn 1: Start intent with appointmentReason + date -> skips collect_reason, suggests Neurology
-        FlowExecutionResult r1 = h.engine.process(
-                conv, "patient-1", "I have a headache and need consultation today.",
-                null, List.of(),
+        FlowExecutionResult r1 = h.run(
+                "I have a headache and need consultation today.",
+                null,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.START_INTENT, "BOOK_APPOINTMENT",
                                 null, null, null, Map.of("appointmentReason", "headache", "date", "today")),
@@ -321,9 +328,9 @@ class FlowExecutionEngineTest {
 
         // Turn 2: Patient asks side question -> does NOT advance select_specialty
         ResumedConversationState resumed1 = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult rQuestion = h.engine.process(
-                conv, "patient-1", "What are visiting hours?",
-                resumed1, List.of(),
+        FlowExecutionResult rQuestion = h.run(
+                "What are visiting hours?",
+                resumed1,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.ASK_QUESTION, "BOOK_APPOINTMENT",
                                 null, null, null, Map.of()),
@@ -333,9 +340,9 @@ class FlowExecutionEngineTest {
 
         // Turn 3: Accept specialty suggestion -> date already collected/normalized -> runs find_doctors -> pauses on select_doctor
         ResumedConversationState resumed2 = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult r3 = h.engine.process(
-                conv, "patient-1", "Yes",
-                resumed2, List.of(),
+        FlowExecutionResult r3 = h.run(
+                "Yes",
+                resumed2,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.ACCEPT_SUGGESTION, "BOOK_APPOINTMENT",
                                 null, null, "3", Map.of()),
@@ -349,9 +356,9 @@ class FlowExecutionEngineTest {
 
         // Turn 4: Select doctor 15 -> filters slots -> pauses on select_time
         ResumedConversationState resumed3 = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult r4 = h.engine.process(
-                conv, "patient-1", "Dr. Rao",
-                resumed3, List.of(),
+        FlowExecutionResult r4 = h.run(
+                "Dr. Rao",
+                resumed3,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT",
                                 null, null, "15", Map.of()),
@@ -362,9 +369,9 @@ class FlowExecutionEngineTest {
 
         // Turn 5: Select time 10:00 -> pauses on CONFIRM step (write tool NOT executed yet!)
         ResumedConversationState resumed4 = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult r5 = h.engine.process(
-                conv, "patient-1", "10:00",
-                resumed4, List.of(),
+        FlowExecutionResult r5 = h.run(
+                "10:00",
+                resumed4,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT",
                                 null, null, "10:00", Map.of()),
@@ -377,9 +384,9 @@ class FlowExecutionEngineTest {
 
         // Turn 6: Explicit confirmation -> runs book_appointment with confirmed=true -> RESPOND -> COMPLETED
         ResumedConversationState resumed5 = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult r6 = h.engine.process(
-                conv, "patient-1", "Yes, book it",
-                resumed5, List.of(),
+        FlowExecutionResult r6 = h.run(
+                "Yes, book it",
+                resumed5,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.CONFIRM_ACTION, "BOOK_APPOINTMENT",
                                 null, null, null, Map.of()),
@@ -399,14 +406,14 @@ class FlowExecutionEngineTest {
         h.stateService.startIntent(1, "patient-1", "BOOK_APPOINTMENT", Map.of());
         ResumedConversationState resumed = h.stateService.resume(1, "patient-1").orElseThrow();
 
-        FlowExecutionResult invalidRes = h.engine.process(
-                conv, "patient-1", "bad", resumed, List.of(),
+        FlowExecutionResult invalidRes = h.run(
+                "bad", resumed,
                 new InterpretationOutcome(InterpretationResult.unknown(), false, "Invalid slot"));
         assertThat(invalidRes.currentStepId()).isEqualTo("collect_appointment_reason");
         assertThat(invalidRes.status()).isEqualTo(FlowExecutionStatus.ACTIVE);
 
-        FlowExecutionResult unknownRes = h.engine.process(
-                conv, "patient-1", "hmm", resumed, List.of(),
+        FlowExecutionResult unknownRes = h.run(
+                "hmm", resumed,
                 new InterpretationOutcome(InterpretationResult.unknown(), true, null));
         assertThat(unknownRes.currentStepId()).isEqualTo("collect_appointment_reason");
         assertThat(unknownRes.status()).isEqualTo(FlowExecutionStatus.ACTIVE);
@@ -420,8 +427,8 @@ class FlowExecutionEngineTest {
 
         // Switch intent clears old slots and prompts for appointmentId
         ResumedConversationState resumed = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult switched = h.engine.process(
-                conv, "patient-1", "Cancel my appointment instead", resumed, List.of(),
+        FlowExecutionResult switched = h.run(
+                "Cancel my appointment instead", resumed,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.SWITCH_INTENT, "CANCEL_APPOINTMENT",
                                 null, null, null, Map.of()),
@@ -433,8 +440,8 @@ class FlowExecutionEngineTest {
 
         // Cancel flow marks CANCELLED
         ResumedConversationState resumedCancel = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult cancelled = h.engine.process(
-                conv, "patient-1", "never mind", resumedCancel, List.of(),
+        FlowExecutionResult cancelled = h.run(
+                "never mind", resumedCancel,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.CANCEL_FLOW, "CANCEL_APPOINTMENT",
                                 null, null, null, Map.of()),
@@ -446,8 +453,8 @@ class FlowExecutionEngineTest {
     void enforcesMaxTransitionsMissingStepAndToolFailure() {
         EngineHarness lowLimit = new EngineHarness(1);
         AiConversation conv = lowLimit.seedDefaults();
-        FlowExecutionResult maxRes = lowLimit.engine.process(
-                conv, "patient-1", "headache today", null, List.of(),
+        FlowExecutionResult maxRes = lowLimit.run(
+                "headache today", null,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.START_INTENT, "BOOK_APPOINTMENT",
                                 null, null, null, Map.of("appointmentReason", "headache", "date", "today")),
@@ -462,8 +469,8 @@ class FlowExecutionEngineTest {
         ConversationStateView started = h.stateService.startIntent(1, "patient-1", "BOOK_APPOINTMENT", Map.of());
         h.stateService.updateStepState(1, "patient-1", "non_existent_step", null, null, null, false, null);
         ResumedConversationState broken = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult missingStepRes = h.engine.process(
-                conv2, "patient-1", "hi", broken, List.of(),
+        FlowExecutionResult missingStepRes = h.run(
+                "hi", broken,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.PROVIDE_INPUT, "BOOK_APPOINTMENT",
                                 "appointmentReason", "headache", null, Map.of()),
@@ -483,8 +490,8 @@ class FlowExecutionEngineTest {
         h.stateService.updateStepState(1, "patient-1", "confirm_appointment", null, null, null, true, Map.of());
 
         ResumedConversationState resumed = h.stateService.resume(1, "patient-1").orElseThrow();
-        FlowExecutionResult res = h.engine.process(
-                conv, "patient-1", "yes", resumed, List.of(),
+        FlowExecutionResult res = h.run(
+                "yes", resumed,
                 new InterpretationOutcome(
                         new InterpretationResult(InterpretationAction.CONFIRM_ACTION, "BOOK_APPOINTMENT",
                                 null, null, null, Map.of()),

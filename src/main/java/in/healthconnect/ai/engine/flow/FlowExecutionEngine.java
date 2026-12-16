@@ -2,7 +2,6 @@ package in.healthconnect.ai.engine.flow;
 
 import in.healthconnect.ai.conversation.dto.ConversationStateView;
 import in.healthconnect.ai.conversation.dto.TokenUsage;
-import in.healthconnect.ai.conversation.entity.AiConversation;
 import in.healthconnect.ai.conversation.entity.FlowExecutionStatus;
 import in.healthconnect.ai.conversation.service.AiConversationStateService;
 import in.healthconnect.ai.conversation.service.AiConversationStateService.ResumedConversationState;
@@ -13,6 +12,7 @@ import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationResult;
 import in.healthconnect.ai.engine.interpreter.MessageInterpreter.InterpretationOutcome;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
+import in.healthconnect.ai.engine.prompt.ResponseLimits;
 import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
@@ -63,16 +63,10 @@ public class FlowExecutionEngine {
         }
     }
 
-    public FlowExecutionResult process(
-            AiConversation conversation,
-            String userRef,
-            String userMessage,
-            ResumedConversationState resumed,
-            List<ChatTurn> recentHistory,
-            InterpretationOutcome outcome
-    ) {
-        String sessionId = conversation.getSessionId();
-        Integer convId = conversation.getId();
+    public FlowExecutionResult process(FlowTurn turn) {
+        String sessionId = turn.sessionId();
+        InterpretationOutcome outcome = turn.outcome();
+        ResumedConversationState resumed = turn.resumed();
 
         if (outcome == null || !outcome.valid() || outcome.result() == null) {
             String error = outcome != null && outcome.error() != null
@@ -93,22 +87,21 @@ public class FlowExecutionEngine {
         if (!hasActiveFlow) {
             log.info("[FLOW_ENGINE] session={} noActiveFlow action={} intent={}",
                     sessionId, interp.action(), interp.intent());
-            return handleNoActiveFlow(convId, sessionId, userRef, userMessage, recentHistory, interp);
+            return handleNoActiveFlow(turn);
         }
 
         log.info("[FLOW_ENGINE] session={} activeIntent={} currentStep={} action={}",
                 sessionId, resumed.state().activeIntent(), resumed.state().currentStepId(), interp.action());
-        return handleActiveFlow(convId, sessionId, userRef, userMessage, resumed, recentHistory, interp);
+        return handleActiveFlow(turn);
     }
 
-    private FlowExecutionResult handleNoActiveFlow(
-            Integer convId,
-            String sessionId,
-            String userRef,
-            String userMessage,
-            List<ChatTurn> recentHistory,
-            InterpretationResult interp
-    ) {
+    private FlowExecutionResult handleNoActiveFlow(FlowTurn turn) {
+        Integer convId = turn.conversationId();
+        String sessionId = turn.sessionId();
+        String userRef = turn.userRef();
+        String userMessage = turn.userMessage();
+        List<ChatTurn> recentHistory = turn.recentHistory();
+        InterpretationResult interp = turn.interp();
         return switch (interp.action()) {
             case START_INTENT -> {
                 if (CATCH_ALL_INTENT.equalsIgnoreCase(interp.intent())) {
@@ -121,7 +114,7 @@ public class FlowExecutionEngine {
                     started = stateService.recordHints(convId, userRef, interp.mentions());
                 }
                 FlowDefinition flow = stateService.loadPinnedFlowDefinition(started);
-                FlowExecutionContext ctx = contextFrom(started, flow, userRef, null, userMessage);
+                FlowExecutionContext ctx = contextFrom(started, flow, turn, null);
                 yield executeLoop(sessionId, ctx);
             }
             case ASK_QUESTION -> answerGeneralChat(sessionId, CATCH_ALL_INTENT, recentHistory, userMessage);
@@ -143,15 +136,14 @@ public class FlowExecutionEngine {
         };
     }
 
-    private FlowExecutionResult handleActiveFlow(
-            Integer convId,
-            String sessionId,
-            String userRef,
-            String userMessage,
-            ResumedConversationState resumed,
-            List<ChatTurn> recentHistory,
-            InterpretationResult interp
-    ) {
+    private FlowExecutionResult handleActiveFlow(FlowTurn turn) {
+        Integer convId = turn.conversationId();
+        String sessionId = turn.sessionId();
+        String userRef = turn.userRef();
+        String userMessage = turn.userMessage();
+        List<ChatTurn> recentHistory = turn.recentHistory();
+        InterpretationResult interp = turn.interp();
+        ResumedConversationState resumed = turn.resumed();
         ConversationStateView state = resumed.state();
         FlowDefinition flow = resumed.pinnedFlow();
 
@@ -175,12 +167,13 @@ public class FlowExecutionEngine {
                 );
             }
             case ASK_QUESTION -> {
-                // On a SELECT step, answer from the current options (grounded, no hallucination) and re-show them.
-                if (isSelectStep(flow, state.currentStepId())) {
-                    FlowExecutionContext ctx = contextFrom(state, flow, userRef, interp, userMessage);
+                // On a SELECT (grounded answer) or LIST (deterministic) step, let its own executor handle it.
+                if (isSelectStep(flow, state.currentStepId()) || isListStep(flow, state.currentStepId())) {
+                    FlowExecutionContext ctx = contextFrom(state, flow, turn, interp);
                     yield executeLoop(sessionId, ctx);
                 }
-                LlmResponse llm = llmService.complete(AiPrompts.GENERAL_CHAT, recentHistory, userMessage);
+                LlmResponse llm = llmService.complete(
+                        AiPrompts.GENERAL_CHAT, recentHistory, userMessage, ResponseLimits.GENERAL_ANSWER_TOKENS);
                 String answer = (llm != null && llm.reply() != null && !llm.reply().isBlank())
                         ? llm.reply()
                         : "I can help with that once we continue your request.";
@@ -212,13 +205,20 @@ public class FlowExecutionEngine {
                     switched = stateService.recordHints(convId, userRef, interp.mentions());
                 }
                 FlowDefinition targetFlow = stateService.loadPinnedFlowDefinition(switched);
-                FlowExecutionContext ctx = contextFrom(switched, targetFlow, userRef, null, userMessage);
+                FlowExecutionContext ctx = contextFrom(switched, targetFlow, turn, null);
                 yield executeLoop(sessionId, ctx);
             }
-            case CHANGE_VALUE -> handleChangeValue(sessionId, userRef, state, flow, interp, userMessage);
-            case UNKNOWN -> pauseWithClarification(sessionId, resumed,
-                    "I can only help with health and your appointment. " + currentStepReprompt(state),
-                    "Out of scope or unclear message");
+            case CHANGE_VALUE -> handleChangeValue(turn, state, flow);
+            case UNKNOWN -> {
+                // On a LIST step, "more"/a number can look UNKNOWN — route to its executor instead of pausing.
+                if (isListStep(flow, state.currentStepId())) {
+                    FlowExecutionContext ctx = contextFrom(state, flow, turn, interp);
+                    yield executeLoop(sessionId, ctx);
+                }
+                yield pauseWithClarification(sessionId, resumed,
+                        "I can only help with health and your appointment. " + currentStepReprompt(state),
+                        "Out of scope or unclear message");
+            }
             case PROVIDE_INPUT, SELECT_OPTION, ACCEPT_SUGGESTION, REJECT_SUGGESTION,
                  CONFIRM_ACTION, DECLINE_ACTION -> {
                 // Extra values named alongside the answer are kept: COLLECT values (e.g. a date) pre-fill
@@ -230,7 +230,7 @@ public class FlowExecutionEngine {
                 if (!interp.mentions().isEmpty()) {
                     current = stateService.recordHints(convId, userRef, interp.mentions());
                 }
-                FlowExecutionContext ctx = contextFrom(current, flow, userRef, interp, userMessage);
+                FlowExecutionContext ctx = contextFrom(current, flow, turn, interp);
                 yield executeLoop(sessionId, ctx);
             }
             case START_INTENT -> pauseWithClarification(sessionId, resumed,
@@ -239,14 +239,10 @@ public class FlowExecutionEngine {
         };
     }
 
-    private FlowExecutionResult handleChangeValue(
-            String sessionId,
-            String userRef,
-            ConversationStateView state,
-            FlowDefinition flow,
-            InterpretationResult interp,
-            String userMessage
-    ) {
+    private FlowExecutionResult handleChangeValue(FlowTurn turn, ConversationStateView state, FlowDefinition flow) {
+        String sessionId = turn.sessionId();
+        String userRef = turn.userRef();
+        InterpretationResult interp = turn.interp();
         FlowStep collectStep = findCollectStepForSlot(flow, interp.slot());
         FlowStep selectStep = collectStep != null ? null : findSelectStepForSlot(flow, interp.slot());
         FlowStep targetStep = collectStep != null ? collectStep : selectStep;
@@ -254,31 +250,26 @@ public class FlowExecutionEngine {
             return pauseWithClarification(sessionId, new ResumedConversationState(state, flow),
                     "That field cannot be changed directly.", "Slot cannot be changed: " + interp.slot());
         }
-        // Other slots named in the same message (e.g. "change the doctor to B at 3pm") become hints too.
+        // Usi message me naam kiye doosre slots bhi hints ban jaate hain (jaise "doctor ko B at 3pm karo").
         if (!interp.mentions().isEmpty()) {
             stateService.recordHints(state.conversationId(), userRef, interp.mentions());
         }
-        // No new value named ("change the doctor") -> re-open that step so the user can choose again.
+        // Koi nayi value nahi di ("change the doctor") -> us step ko re-open karo taaki dobara chun sake.
         if (interp.value() == null || interp.value().isBlank()) {
-            return reopenSlot(sessionId, userRef, state, flow, targetStep, interp.slot(), userMessage);
+            return reopenSlot(turn, state, flow, targetStep);
         }
         if (collectStep != null) {
-            return changeCollectSlot(sessionId, userRef, state, flow, collectStep, interp, userMessage);
+            return changeCollectSlot(turn, state, flow, collectStep);
         }
-        return changeSelectSlot(sessionId, userRef, state, flow, selectStep, interp, userMessage);
+        return changeSelectSlot(turn, state, flow, selectStep);
     }
 
-    private FlowExecutionResult changeCollectSlot(
-            String sessionId,
-            String userRef,
-            ConversationStateView state,
-            FlowDefinition flow,
-            FlowStep collectStep,
-            InterpretationResult interp,
-            String userMessage
-    ) {
-        // Validate and normalize the new value using the COLLECT executor without advancing past current step.
-        FlowExecutionContext validationCtx = contextFrom(state, flow, userRef, interp, userMessage);
+    private FlowExecutionResult changeCollectSlot(FlowTurn turn, ConversationStateView state, FlowDefinition flow, FlowStep collectStep) {
+        String sessionId = turn.sessionId();
+        String userRef = turn.userRef();
+        InterpretationResult interp = turn.interp();
+        // COLLECT executor se nayi value validate + normalize karo, current step aage badhaye bina.
+        FlowExecutionContext validationCtx = contextFrom(state, flow, turn, interp);
         FlowStepExecutor collectExecutor = executors.get(StepType.COLLECT);
         if (collectExecutor == null) {
             return failFlow(sessionId, validationCtx, "COLLECT executor not configured");
@@ -305,14 +296,9 @@ public class FlowExecutionEngine {
         Object normalizedValue = validationCtx.getCollectedSlots().get(interp.slot());
         stateService.updateCollectedSlots(state.conversationId(), userRef, Map.of(interp.slot(), normalizedValue));
 
-        // Re-present the current step (e.g., refreshed confirmation summary or current prompt).
+        // Current step dobara dikhao (jaise refreshed confirmation summary ya current prompt).
         FlowExecutionContext refreshCtx = contextFrom(
-                stateService.findState(state.conversationId(), userRef).orElse(state),
-                flow,
-                userRef,
-                null,
-                userMessage
-        );
+                stateService.findState(state.conversationId(), userRef).orElse(state), flow, turn, null);
         refreshCtx.setConfirmationPending(false);
         refreshCtx.setPendingConfirmation(Map.of());
         return executeLoop(sessionId, refreshCtx);
@@ -320,37 +306,26 @@ public class FlowExecutionEngine {
 
     // Re-pick a SELECT slot (specialty/doctor/time): clear the old choice, seed the new value as a one-shot
     // hint, jump back to that step, and re-run forward (later steps re-evaluate against the new choice).
-    private FlowExecutionResult changeSelectSlot(
-            String sessionId,
-            String userRef,
-            ConversationStateView state,
-            FlowDefinition flow,
-            FlowStep selectStep,
-            InterpretationResult interp,
-            String userMessage
-    ) {
-        // Seed the named new value as a hint, then re-open the step so it resolves automatically.
+    private FlowExecutionResult changeSelectSlot(FlowTurn turn, ConversationStateView state, FlowDefinition flow, FlowStep selectStep) {
+        String userRef = turn.userRef();
+        InterpretationResult interp = turn.interp();
+        // Nayi value ko hint ke roop me seed karo, phir step ko re-open karo taaki apne aap resolve ho jaye.
         stateService.recordHints(state.conversationId(), userRef, Map.of(interp.slot(), interp.value()));
-        return reopenSlot(sessionId, userRef, state, flow, selectStep, interp.slot(), userMessage);
+        return reopenSlot(turn, state, flow, selectStep);
     }
 
-    // Clear a slot's chosen value, jump back to its step, and re-run forward so it is collected again.
-    private FlowExecutionResult reopenSlot(
-            String sessionId,
-            String userRef,
-            ConversationStateView state,
-            FlowDefinition flow,
-            FlowStep step,
-            String slot,
-            String userMessage
-    ) {
+    // Slot ki chosen value clear karo, uske step pe wapas jao, aur aage re-run karo taaki dobara collect ho.
+    private FlowExecutionResult reopenSlot(FlowTurn turn, ConversationStateView state, FlowDefinition flow, FlowStep step) {
+        String sessionId = turn.sessionId();
+        String userRef = turn.userRef();
+        String slot = turn.interp().slot();
         Map<String, Object> clear = new HashMap<>();
         clear.put(slot, null);
         clear.put(FlowExecutionContext.SELECTION_LABEL_PREFIX + slot, null);
         stateService.updateCollectedSlots(state.conversationId(), userRef, clear);
 
         ConversationStateView fresh = stateService.findState(state.conversationId(), userRef).orElse(state);
-        FlowExecutionContext ctx = contextFrom(fresh, flow, userRef, null, userMessage);
+        FlowExecutionContext ctx = contextFrom(fresh, flow, turn, null);
         ctx.setCurrentStepId(step.id());
         ctx.setConfirmationPending(false);
         ctx.setPendingConfirmation(Map.of());
@@ -378,6 +353,15 @@ public class FlowExecutionEngine {
         }
         return flow.steps().stream()
                 .anyMatch(s -> stepId.equals(s.id()) && s.type() == StepType.SELECT);
+    }
+
+    // True when the paused step is a LIST — so "more"/a number/anything is routed to its own deterministic executor.
+    private boolean isListStep(FlowDefinition flow, String stepId) {
+        if (flow == null || flow.steps() == null || stepId == null) {
+            return false;
+        }
+        return flow.steps().stream()
+                .anyMatch(s -> stepId.equals(s.id()) && s.type() == StepType.LIST);
     }
 
     private FlowExecutionResult executeLoop(String sessionId, FlowExecutionContext context) {
@@ -591,7 +575,8 @@ public class FlowExecutionEngine {
             List<ChatTurn> recentHistory,
             String userMessage
     ) {
-        LlmResponse llm = llmService.complete(AiPrompts.GENERAL_CHAT, recentHistory, userMessage);
+        LlmResponse llm = llmService.complete(
+                AiPrompts.GENERAL_CHAT, recentHistory, userMessage, ResponseLimits.GENERAL_ANSWER_TOKENS);
         String reply = (llm != null && llm.reply() != null && !llm.reply().isBlank())
                 ? llm.reply()
                 : "How can I help you with HealthConnect today?";
@@ -653,29 +638,24 @@ public class FlowExecutionEngine {
     }
 
     private FlowExecutionContext contextFrom(
-            ConversationStateView state,
-            FlowDefinition flow,
-            String userRef,
-            InterpretationResult interp,
-            String rawUserMessage
-    ) {
-        return new FlowExecutionContext(
-                state.conversationId(),
-                userRef,
-                state.activeIntent(),
-                flow,
-                state.currentStepId(),
-                state.collectedSlots(),
-                state.stepOutputs(),
-                state.availableOptions(),
-                state.selectedOption(),
-                state.pendingSuggestion(),
-                state.confirmationPending(),
-                state.pendingConfirmation(),
-                interp,
-                rawUserMessage,
-                state.hints()
-        );
+            ConversationStateView state, FlowDefinition flow, FlowTurn turn, InterpretationResult interp) {
+        return FlowExecutionContext.builder()
+                .conversationId(state.conversationId())
+                .userRef(turn.userRef())
+                .activeIntent(state.activeIntent())
+                .flowDefinition(flow)
+                .currentStepId(state.currentStepId())
+                .collectedSlots(state.collectedSlots())
+                .stepOutputs(state.stepOutputs())
+                .availableOptions(state.availableOptions())
+                .selectedOption(state.selectedOption())
+                .pendingSuggestion(state.pendingSuggestion())
+                .confirmationPending(state.confirmationPending())
+                .pendingConfirmation(state.pendingConfirmation())
+                .interpretation(interp)
+                .rawUserMessage(turn.userMessage())
+                .hints(state.hints())
+                .build();
     }
 
     private FlowStep nextStepAfter(FlowDefinition flow, String currentStepId) {

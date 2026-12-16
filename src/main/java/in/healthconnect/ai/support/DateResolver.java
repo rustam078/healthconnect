@@ -121,7 +121,30 @@ public class DateResolver {
                 return (date.isBefore(ref) ? date.plusYears(1) : date).toString();
             }
         }
-        return null;
+        return fromBareDay(cleaned, ref);
+    }
+
+    // Sirf din number ("18") -> current month/year. Agar wo din is month me nikal chuka ho to agle
+    // month ka wahi din (e.g. aaj 18 ho aur user "14" bole -> next month ki 14).
+    private static String fromBareDay(String word, LocalDate ref) {
+        if (!word.matches("\\d{1,2}")) {
+            return null;
+        }
+        int day = Integer.parseInt(word);
+        LocalDate candidate = atDayOrNull(ref.getYear(), ref.getMonthValue(), day);
+        if (candidate == null || candidate.isBefore(ref)) {
+            LocalDate nextMonth = ref.plusMonths(1);
+            candidate = atDayOrNull(nextMonth.getYear(), nextMonth.getMonthValue(), day);
+        }
+        return candidate == null ? null : candidate.toString();
+    }
+
+    private static LocalDate atDayOrNull(int year, int month, int day) {
+        try {
+            return LocalDate.of(year, month, day);
+        } catch (Exception ignore) {
+            return null;
+        }
     }
 
     private static LocalDate tryParse(String text, DateTimeFormatter format) {

@@ -149,16 +149,13 @@ class InterpreterContextBuilderTest {
         AiIntentFlow bookFlow = AiIntentFlow.builder()
                 .intent(bookIntent).version(1).active(true).flowDefinition(bookFlowJson).build();
 
-        FlowStep step1 = new FlowStep(
-                "collect_reason", StepType.COLLECT, "appointmentReason", ValueType.STRING, true,
-                "What is the reason?", null, null, null, null, null, null, null,
-                null, null, null, null, null
-        );
-        FlowStep step2 = new FlowStep(
-                "select_specialty", StepType.SELECT, null, null, null,
-                null, null, null, null, null, "specialtyId", null, null,
-                null, null, null, null, null
-        );
+        FlowStep step1 = FlowStep.builder()
+                .id("collect_reason").type(StepType.COLLECT).slot("appointmentReason")
+                .valueType(ValueType.STRING).required(true).prompt("What is the reason?")
+                .build();
+        FlowStep step2 = FlowStep.builder()
+                .id("select_specialty").type(StepType.SELECT).saveAs("specialtyId")
+                .build();
         FlowDefinition pinnedFlow = new FlowDefinition("BOOK_APPOINTMENT", "Book Appointment", 1, List.of(step1, step2));
 
         ConversationStateView stateView = new ConversationStateView(

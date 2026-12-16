@@ -23,6 +23,7 @@ public class AppointmentUtils {
                 .endTime(appointment.getEndTime())
                 .durationMinutes(appointment.getDurationMinutes())
                 .status(appointment.getStatus())
+                .reason(appointment.getReason())
                 .createdAt(appointment.getCreatedAt().atZone(ZoneId.of("Asia/Kolkata")).toLocalDateTime())
                 .updatedAt(appointment.getUpdatedAt().atZone(ZoneId.of("Asia/Kolkata")).toLocalDateTime())
                 .build();

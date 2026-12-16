@@ -38,6 +38,14 @@ class TimeResolverTest {
     }
 
     @Test
+    void resolvesBajeEvenWhenGluedToTheHour() {
+        assertThat(resolver.resolve("11 baje")).isEqualTo("11:00");
+        assertThat(resolver.resolve("11baje")).isEqualTo("11:00");   // bina space ke bhi
+        assertThat(resolver.resolve("9 baje")).isEqualTo("09:00");
+        assertThat(resolver.resolve("11 o'clock")).isEqualTo("11:00");
+    }
+
+    @Test
     void returnsNullForAmbiguousOrInvalidWithoutModel() {
         assertThat(resolver.resolve("2")).isNull();      // 2am or 2pm — ambiguous
         assertThat(resolver.resolve("25:00")).isNull();  // out of range

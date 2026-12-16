@@ -14,6 +14,7 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -30,17 +31,25 @@ public class LlmService {
     private final ModelGateway modelGateway;
 
     public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
+        return complete(systemPrompt, history, userMessage, null);
+    }
+
+    // maxOutputTokens: us ek call ke liye reply ki lambai cap karo (null = model ka default). General/
+    // off-flow jawab chhote rakhne ke liye use hota hai; baaki config DB se aati hai.
+    public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
         ChatClient client = modelGateway.chatClient();
         if (client == null) {
             return new LlmResponse("No AI model is enabled. Add an enabled row to the ai_model table.", TokenUsage.none());
         }
         try {
-            ChatResponse response = client.prompt()
+            var request = client.prompt()
                     .system(systemPrompt)
                     .messages(toMessages(history))
-                    .user(userMessage)
-                    .call()
-                    .chatResponse();
+                    .user(userMessage);
+            if (maxOutputTokens != null) {
+                request = request.options(OpenAiChatOptions.builder().maxTokens(maxOutputTokens));
+            }
+            ChatResponse response = request.call().chatResponse();
             String reply = response.getResult().getOutput().getText();
             return new LlmResponse(reply, usageOf(response));
         } catch (Exception e) {
