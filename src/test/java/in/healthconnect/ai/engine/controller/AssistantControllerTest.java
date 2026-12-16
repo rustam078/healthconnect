@@ -107,11 +107,12 @@ class AssistantControllerTest {
               "version": 1,
               "steps": [
                 {"id": "collect_reason", "type": "COLLECT", "slot": "appointmentReason", "valueType": "STRING", "prompt": "What is the reason?"},
+                {"id": "find_specialties", "type": "TOOL", "tool": "list_specialties", "saveAs": "specialties"},
                 {
                   "id": "select_specialty",
                   "type": "SELECT",
                   "mode": "SUGGEST",
-                  "options": {"source": "TOOL", "tool": "list_specialties"},
+                  "options": {"source": "STEP_OUTPUT", "step": "find_specialties"},
                   "recommendation": {"basedOn": ["appointmentReason"]},
                   "display": {"labelKey": "name", "valueKey": "id"},
                   "saveAs": "specialtyId"
@@ -255,7 +256,7 @@ class AssistantControllerTest {
                     llm,
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
-                            new SelectStepExecutor(toolPort, llm,
+                            new SelectStepExecutor(llm,
                                     new OptionMatcher(new TimeResolver(), new DateResolver())),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),

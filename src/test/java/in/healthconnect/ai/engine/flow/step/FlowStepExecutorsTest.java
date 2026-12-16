@@ -14,6 +14,7 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.flow.DataReference;
 import in.healthconnect.ai.intent.flow.DisplayConfig;
+import in.healthconnect.ai.intent.flow.ListSection;
 import in.healthconnect.ai.intent.flow.FilterConfig;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
@@ -129,21 +130,20 @@ class FlowStepExecutorsTest {
 
     @Test
     void selectRendersOptionLabelFromDisplayTemplate() {
-        ToolExecutionPort toolPort = (n, i, c) -> new ToolResult(
-                true,
-                List.of(Map.of("doctorId", 1, "name", "Vikram", "qualification", "MBBS, MD", "consultationFee", 500)),
-                "ok");
         SelectStepExecutor select = new SelectStepExecutor(
-                toolPort, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", null))
                 .display(new DisplayConfig("name", "doctorId", "Dr {name} - {qualification} ₹{consultationFee}"))
                 .saveAs("doctorId")
                 .build();
+        FlowExecutionContext ctx = emptyCtx("select_doctor");
+        ctx.getStepOutputs().put("find_doctors",
+                List.of(Map.of("doctorId", 1, "name", "Vikram", "qualification", "MBBS, MD", "consultationFee", 500)));
 
-        StepExecutionResult res = select.execute(emptyCtx("select_doctor"), doctorStep);
+        StepExecutionResult res = select.execute(ctx, doctorStep);
 
         assertThat(res.status()).isEqualTo(Status.WAIT_INPUT);
         assertThat(res.message()).contains("Dr Vikram - MBBS, MD ₹500");
@@ -152,7 +152,7 @@ class FlowStepExecutorsTest {
     @Test
     void selectBuildsOptionsFromConstantInlineList() {
         SelectStepExecutor select = new SelectStepExecutor(
-                (n, i, c) -> null, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep genderStep = FlowStep.builder()
                 .id("select_gender").type(StepType.SELECT).required(true).prompt("Select gender:")
                 .mode(SelectMode.CHOOSE)
@@ -175,14 +175,14 @@ class FlowStepExecutorsTest {
 
     @Test
     void selectJumpsBackWithMessageWhenNoOptionsAndOnEmptyGoToSet() {
-        ToolExecutionPort emptyTool = (n, i, c) -> new ToolResult(true, List.of(), "ok");
+        // stepOutputs me kuch seed nahi -> options empty -> GOTO (onEmptyGoTo) chale.
         SelectStepExecutor select = new SelectStepExecutor(
-                emptyTool, null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep dateStep = collectStep("collect_date", "date", ValueType.DATE, true, "Which date?");
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", null))
                 .display(new DisplayConfig("name", "doctorId"))
                 .saveAs("doctorId")
                 .emptyMessage("No doctors for that date.").onEmptyGoTo("collect_date")
@@ -204,13 +204,6 @@ class FlowStepExecutorsTest {
 
     @Test
     void selectAnswersQuestionFromOptionInfoAndReShowsOptions() {
-        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
-                true,
-                List.of(
-                        Map.of("doctorId", 1, "name", "Rahul Sharma", "qualification", "MBBS, MD", "experienceYears", 8),
-                        Map.of("doctorId", 2, "name", "Rahul Sharma", "qualification", "MBBS, DNB", "experienceYears", 5)),
-                "ok"
-        );
         String[] capturedPrompt = new String[1];
         LlmService stubLlm = new LlmService(null) {
             @Override
@@ -220,11 +213,11 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Which doctor would you like?")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "find_doctors", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", null))
                 .display(new DisplayConfig("name", "doctorId"))
                 .saveAs("doctorId")
                 .infoFields(List.of("qualification", "experienceYears"))
@@ -237,6 +230,9 @@ class FlowStepExecutorsTest {
                 .interpretation(new InterpretationResult(InterpretationAction.ASK_QUESTION, "BOOK_APPOINTMENT", null, null, null, Map.of()))
                 .rawUserMessage("can i get more info about both doctors so i can decide")
                 .build();
+        ctx.getStepOutputs().put("find_doctors", List.of(
+                Map.of("doctorId", 1, "name", "Rahul Sharma", "qualification", "MBBS, MD", "experienceYears", 8),
+                Map.of("doctorId", 2, "name", "Rahul Sharma", "qualification", "MBBS, DNB", "experienceYears", 5)));
 
         StepExecutionResult res = select.execute(ctx, doctorStep);
 
@@ -249,11 +245,7 @@ class FlowStepExecutorsTest {
 
     @Test
     void selectResolvesUpFrontHintExactlyAndReAsksWhenUnavailable() {
-        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
-                true,
-                List.of(Map.of("id", 3, "name", "Neurology"), Map.of("id", 5, "name", "Cardiology")),
-                "ok"
-        );
+        List<Object> specialties = List.of(Map.of("id", 3, "name", "Neurology"), Map.of("id", 5, "name", "Cardiology"));
         LlmService stubLlm = new LlmService(null) {
             @Override
             public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage) {
@@ -261,17 +253,18 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep chooseStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
                 .display(new DisplayConfig("name", "id"))
                 .saveAs("specialtyId")
                 .build();
 
         // Exact hint -> auto-selected, step skipped, hint consumed
         FlowExecutionContext hitCtx = emptyCtx("select_spec");
+        hitCtx.getStepOutputs().put("list_specialties", specialties);
         hitCtx.getHints().put("specialtyId", "cardiology");
         StepExecutionResult hit = select.execute(hitCtx, chooseStep);
         assertThat(hit.status()).isEqualTo(Status.CONTINUE);
@@ -280,6 +273,7 @@ class FlowStepExecutorsTest {
 
         // Unavailable hint -> re-ask with the list, but the preference SURVIVES for a later retry
         FlowExecutionContext missCtx = emptyCtx("select_spec");
+        missCtx.getStepOutputs().put("list_specialties", specialties);
         missCtx.getHints().put("specialtyId", "orthopedics");
         StepExecutionResult miss = select.execute(missCtx, chooseStep);
         assertThat(miss.status()).isEqualTo(Status.WAIT_INPUT);
@@ -289,7 +283,7 @@ class FlowStepExecutorsTest {
 
     @Test
     void selectKeepsUnmetHintButConsumesItOnSuccess() {
-        ToolExecutionPort timePort = (n, i, c) -> new ToolResult(true, List.of("09:00:00", "14:00:00"), "ok");
+        List<Object> slots = List.of("09:00:00", "14:00:00");
         LlmService stubLlm = new LlmService(null) {
             @Override
             public LlmResponse complete(String s, List<ChatTurn> h, String u) {
@@ -297,16 +291,17 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                timePort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "slots", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
                 .saveAs("startTime")
                 .build();
 
         // Hint not available now -> ask, but the preference SURVIVES for a later retry
         FlowExecutionContext noneCtx = emptyCtx("select_time");
+        noneCtx.getStepOutputs().put("slots", slots);
         noneCtx.getHints().put("startTime", "11am");
         StepExecutionResult none = select.execute(noneCtx, timeStep);
         assertThat(none.status()).isEqualTo(Status.WAIT_INPUT);
@@ -314,6 +309,7 @@ class FlowStepExecutorsTest {
 
         // Hint available -> resolved and consumed
         FlowExecutionContext hitCtx = emptyCtx("select_time");
+        hitCtx.getStepOutputs().put("slots", slots);
         hitCtx.getHints().put("startTime", "2pm");
         StepExecutionResult hit = select.execute(hitCtx, timeStep);
         assertThat(hit.status()).isEqualTo(Status.CONTINUE);
@@ -323,7 +319,7 @@ class FlowStepExecutorsTest {
 
     @Test
     void selectKeepsExistingValueWhenStillAvailableElseReAsks() {
-        ToolExecutionPort timePort = (n, i, c) -> new ToolResult(true, List.of("09:00:00", "14:00:00"), "ok");
+        List<Object> slots = List.of("09:00:00", "14:00:00");
         LlmService stubLlm = new LlmService(null) {
             @Override
             public LlmResponse complete(String s, List<ChatTurn> h, String u) {
@@ -331,16 +327,17 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                timePort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "slots", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
                 .saveAs("startTime")
                 .build();
 
         // Existing value still in the fresh options -> kept, no re-ask
         FlowExecutionContext keepCtx = emptyCtx("select_time");
+        keepCtx.getStepOutputs().put("slots", slots);
         keepCtx.getCollectedSlots().put("startTime", "14:00:00");
         StepExecutionResult kept = select.execute(keepCtx, timeStep);
         assertThat(kept.status()).isEqualTo(Status.CONTINUE);
@@ -348,6 +345,7 @@ class FlowStepExecutorsTest {
 
         // Existing value no longer available -> dropped, re-ask
         FlowExecutionContext askCtx = emptyCtx("select_time");
+        askCtx.getStepOutputs().put("slots", slots);
         askCtx.getCollectedSlots().put("startTime", "18:00:00");
         StepExecutionResult ask = select.execute(askCtx, timeStep);
         assertThat(ask.status()).isEqualTo(Status.WAIT_INPUT);
@@ -359,7 +357,6 @@ class FlowStepExecutorsTest {
         List<Object> doctors = List.of(
                 Map.of("doctorId", 1, "name", "Rahul Sharma", "slots", List.of("10:30:00", "11:00:00", "14:00:00")),
                 Map.of("doctorId", 2, "name", "Rustam Ali", "slots", List.of("09:00:00", "09:30:00")));
-        ToolExecutionPort port = (n, i, c) -> new ToolResult(true, doctors, "ok");
         LlmService stubLlm = new LlmService(null) {
             @Override
             public LlmResponse complete(String s, List<ChatTurn> h, String u) {
@@ -367,18 +364,18 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                port, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
 
         FlowStep selectDoctor = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "find_docs", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_docs", null))
                 .display(new DisplayConfig("name", "doctorId")).saveAs("doctorId")
                 .build();
         FlowStep selectTime = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "find_docs", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_docs", null))
                 .saveAs("startTime").childrenPath("slots")
                 .build();
 
@@ -389,6 +386,7 @@ class FlowStepExecutorsTest {
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("").hints(new HashMap<>(Map.of("startTime", "11am")))
                 .build();
+        ctx.getStepOutputs().put("find_docs", doctors);
 
         // Only a time stated -> doctors are narrowed to those free at that time
         StepExecutionResult res = select.execute(ctx, selectDoctor);
@@ -405,6 +403,7 @@ class FlowStepExecutorsTest {
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("").hints(new HashMap<>(Map.of("startTime", "11am", "doctorId", "Rustam Ali")))
                 .build();
+        doctorCtx.getStepOutputs().put("find_docs", doctors);
         StepExecutionResult picked = select.execute(doctorCtx, selectDoctor);
         assertThat(picked.status()).isEqualTo(Status.CONTINUE);
         assertThat(doctorCtx.getCollectedSlots().get("doctorId")).isEqualTo(2);
@@ -413,7 +412,6 @@ class FlowStepExecutorsTest {
     @Test
     void selectOptionReplyResolvesTimePhraseToExactSlot() {
         SelectStepExecutor select = new SelectStepExecutor(
-                (n, i, c) -> new ToolResult(true, List.of(), "ok"),
                 new LlmService(null) {
                     @Override
                     public LlmResponse complete(String s, List<ChatTurn> h, String u) {
@@ -424,7 +422,7 @@ class FlowStepExecutorsTest {
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.TOOL, "slots", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
                 .saveAs("startTime")
                 .build();
         FlowExecutionContext ctx = emptyCtx("select_time");
@@ -442,15 +440,38 @@ class FlowStepExecutorsTest {
     }
 
     @Test
+    void selectUsesLlmToPickFromOptionsWhenReplyDoesNotMatchDeterministically() {
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
+                return new LlmResponse("3", TokenUsage.none()); // 3rd option = 16:00:00
+            }
+        };
+        SelectStepExecutor select = new SelectStepExecutor(
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep timeStep = FlowStep.builder()
+                .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
+                .mode(SelectMode.CHOOSE)
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
+                .saveAs("startTime")
+                .build();
+        FlowExecutionContext ctx = emptyCtx("select_time");
+        ctx.setAvailableOptions(List.of(
+                new OptionItem("09:00:00", "09:00:00"),
+                new OptionItem("14:00:00", "14:00:00"),
+                new OptionItem("16:00:00", "16:00:00")));
+        // "thodi shaam ko" - deterministic resolve nahi hota (hour nahi) -> LLM list me se chune.
+        ctx.setInterpretation(new InterpretationResult(
+                InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "thodi shaam ko", Map.of()));
+
+        StepExecutionResult res = select.execute(ctx, timeStep);
+        assertThat(res.status()).isEqualTo(Status.CONTINUE);
+        assertThat(ctx.getCollectedSlots().get("startTime")).isEqualTo("16:00:00");
+    }
+
+    @Test
     void selectSuggestsByKeywordWithoutCallingLlm() {
-        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
-                true,
-                List.of(
-                        Map.of("id", 3, "name", "Neurology"),
-                        Map.of("id", 5, "name", "Cardiology")
-                ),
-                "ok"
-        );
+        List<Object> specialties = List.of(Map.of("id", 3, "name", "Neurology"), Map.of("id", 5, "name", "Cardiology"));
         // Agar LLM call hua to test fail - deterministic match ko bina LLM ke chalna chahiye.
         LlmService failingLlm = new LlmService(null) {
             @Override
@@ -459,18 +480,19 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                toolPort, failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
 
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
-                .options(new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
                 .recommendation(new RecommendationConfig(
                         List.of("appointmentReason"), Map.of("Neurology", List.of("headache", "sar dard"))))
                 .display(new DisplayConfig("name", "id"))
                 .saveAs("specialtyId")
                 .build();
         FlowExecutionContext ctx = emptyCtx("select_spec");
+        ctx.getStepOutputs().put("list_specialties", specialties);
         ctx.getCollectedSlots().put("appointmentReason", "mujhe sar dard hai");
 
         StepExecutionResult suggested = select.execute(ctx, suggestStep);
@@ -479,15 +501,35 @@ class FlowStepExecutorsTest {
     }
 
     @Test
+    void explicitSpecialtyHintHonoredButSetsAdvisoryWhenSymptomImpliesAnother() {
+        List<Object> specialties = List.of(
+                Map.of("id", 5, "name", "Cardiology"),
+                Map.of("id", 7, "name", "General Medicine"));
+        SelectStepExecutor select = new SelectStepExecutor(
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+        FlowStep suggestStep = FlowStep.builder()
+                .id("select_spec").type(StepType.SELECT).required(true)
+                .mode(SelectMode.SUGGEST)
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
+                .recommendation(new RecommendationConfig(
+                        List.of("appointmentReason"), Map.of("General Medicine", List.of("stomach", "pet"))))
+                .display(new DisplayConfig("name", "id"))
+                .saveAs("specialtyId")
+                .build();
+        FlowExecutionContext ctx = emptyCtx("select_spec");
+        ctx.getStepOutputs().put("list_specialties", specialties);
+        ctx.getCollectedSlots().put("appointmentReason", "stomach pain");
+        ctx.getHints().put("specialtyId", "cardiology"); // patient ne explicit bola
+
+        StepExecutionResult res = select.execute(ctx, suggestStep);
+        assertThat(res.status()).isEqualTo(Status.CONTINUE);                  // explicit honored
+        assertThat(ctx.getCollectedSlots().get("specialtyId")).isEqualTo(5);  // cardiology hi
+        assertThat(ctx.getAdvisoryNote()).contains("General Medicine");       // soft note bhi set
+    }
+
+    @Test
     void selectHandlesChooseAndSuggestAcceptRejectAndFiltering() {
-        ToolExecutionPort toolPort = (name, inputs, confirmed) -> new ToolResult(
-                true,
-                List.of(
-                        Map.of("id", 3, "name", "Neurology"),
-                        Map.of("id", 5, "name", "Cardiology")
-                ),
-                "ok"
-        );
+        List<Object> specialties = List.of(Map.of("id", 3, "name", "Neurology"), Map.of("id", 5, "name", "Cardiology"));
         LlmService stubLlm = new LlmService(null) {
             @Override
             public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
@@ -495,17 +537,18 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                toolPort, stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
 
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
-                .options(new OptionsConfig(OptionSource.TOOL, "list_specialties", null, null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
                 .recommendation(new RecommendationConfig(List.of("appointmentReason")))
                 .display(new DisplayConfig("name", "id"))
                 .saveAs("specialtyId")
                 .build();
         FlowExecutionContext ctx = emptyCtx("select_spec");
+        ctx.getStepOutputs().put("list_specialties", specialties);
         ctx.getCollectedSlots().put("appointmentReason", "headache");
 
         // Presents suggestion
@@ -530,6 +573,7 @@ class FlowStepExecutorsTest {
 
         // Suggest acceptance path
         FlowExecutionContext acceptCtx = emptyCtx("select_spec");
+        acceptCtx.getStepOutputs().put("list_specialties", specialties);
         acceptCtx.getCollectedSlots().put("appointmentReason", "headache");
         select.execute(acceptCtx, suggestStep);
         acceptCtx.setInterpretation(new InterpretationResult(
@@ -539,6 +583,7 @@ class FlowStepExecutorsTest {
 
         // Invalid option ID -> stays on WAIT_INPUT
         FlowExecutionContext badChoiceCtx = emptyCtx("select_spec");
+        badChoiceCtx.getStepOutputs().put("list_specialties", specialties);
         badChoiceCtx.setAvailableOptions(List.of(new OptionItem("5", "Cardiology")));
         badChoiceCtx.setInterpretation(new InterpretationResult(
                 InterpretationAction.SELECT_OPTION, "BOOK_APPOINTMENT", null, null, "999", Map.of()));
@@ -693,5 +738,31 @@ class FlowStepExecutorsTest {
         StepExecutionResult completed = respond.execute(ctx, respondStep);
         assertThat(completed.status()).isEqualTo(Status.COMPLETED);
         assertThat(completed.message()).isEqualTo("Booked for 2026-12-06 (headache).");
+    }
+
+    @Test
+    void respondRendersStepOutputObjectWithNestedListSections() {
+        RespondStepExecutor respond = new RespondStepExecutor();
+        FlowStep detailStep = FlowStep.builder()
+                .id("show_detail").type(StepType.RESPOND)
+                .fromStep("fetch_consultation")
+                .message("**Diagnosis:** {diagnosis}\n**Notes:** {notes}")
+                .sections(List.of(
+                        new ListSection("medicines", "Medicines:", "- {medicineName} ({dosage}, {frequency})", "No medicines."),
+                        new ListSection("tests", "Tests:", "- {testName}", "No tests advised.")))
+                .build();
+        FlowExecutionContext ctx = emptyCtx("show_detail");
+        ctx.getStepOutputs().put("fetch_consultation", Map.of(
+                "diagnosis", "Gastritis",
+                "notes", "Avoid spicy food",
+                "medicines", List.of(Map.of("medicineName", "Pantop", "dosage", "40mg", "frequency", "OD")),
+                "tests", List.of()));
+
+        StepExecutionResult res = respond.execute(ctx, detailStep);
+        assertThat(res.status()).isEqualTo(Status.COMPLETED);
+        assertThat(res.message())
+                .contains("Diagnosis:** Gastritis")
+                .contains("- Pantop (40mg, OD)")
+                .contains("No tests advised.");
     }
 }

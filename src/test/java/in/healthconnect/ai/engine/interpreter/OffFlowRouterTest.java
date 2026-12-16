@@ -59,6 +59,19 @@ class OffFlowRouterTest {
     }
 
     @Test
+    void startIntentCapturesHintMentions() {
+        OffFlowDecision decision = routerReturning(
+                "{\"intent\":\"BOOK_APPOINTMENT\",\"extractedSlots\":{\"date\":\"tomorrow\"},"
+                        + "\"mentions\":{\"specialtyId\":\"cardiology\",\"doctorId\":\"Rustam\"}}")
+                .route(context(), List.of(), "book cardiology with Dr Rustam tomorrow");
+        assertThat(decision.intent()).isEqualTo("BOOK_APPOINTMENT");
+        assertThat(decision.extractedSlots()).containsEntry("date", "tomorrow");
+        assertThat(decision.mentions())
+                .containsEntry("specialtyId", "cardiology")
+                .containsEntry("doctorId", "Rustam");
+    }
+
+    @Test
     void hallucinatedIntentFallsBackToChat() {
         OffFlowDecision decision = routerReturning("{\"intent\":\"HACK_INTENT\",\"extractedSlots\":{}}")
                 .route(context(), List.of(), "do something weird");

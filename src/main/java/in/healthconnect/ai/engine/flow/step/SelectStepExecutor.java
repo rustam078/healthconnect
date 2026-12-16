@@ -7,7 +7,6 @@ import in.healthconnect.ai.engine.flow.OptionMatcher;
 import in.healthconnect.ai.engine.flow.OptionMatcher.MatchResult;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
 import in.healthconnect.ai.engine.flow.TemplateRenderer;
-import in.healthconnect.ai.engine.flow.ToolExecutionPort;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationResult;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
@@ -23,7 +22,6 @@ import in.healthconnect.ai.intent.flow.OptionSource;
 import in.healthconnect.ai.intent.flow.OptionsConfig;
 import in.healthconnect.ai.intent.flow.SelectMode;
 import in.healthconnect.ai.intent.flow.StepType;
-import in.healthconnect.ai.tool.dto.ToolResult;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,14 +37,14 @@ import java.util.stream.Collectors;
 
 /**
  * Executes {@link StepType#SELECT} steps in both {@link SelectMode#CHOOSE} and {@link SelectMode#SUGGEST} modes.
- * Supports {@link OptionSource#TOOL} and {@link OptionSource#STEP_OUTPUT}, filters, and {@code childrenPath}.
+ * Options come from {@link OptionSource#STEP_OUTPUT} (a prior TOOL step's saved output) or
+ * {@link OptionSource#CONSTANT} (an inline list), with filters and {@code childrenPath} support.
  */
 @Component
 @RequiredArgsConstructor
 public class SelectStepExecutor implements FlowStepExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(SelectStepExecutor.class);
-    private final ToolExecutionPort toolExecutionPort;
     private final LlmService llmService;
     private final OptionMatcher optionMatcher;
 
@@ -137,6 +135,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
         return switch (match.outcome()) {
             case EXACT -> {
                 applySelection(context, step, match.option());
+                noteExplicitVsRecommended(context, step, options, match.option());
                 log.info("[STEP:SELECT] step={} hint='{}' resolved to {}", step.id(), hintValue, match.option().id());
                 yield StepExecutionResult.nextStep();
             }
@@ -146,8 +145,8 @@ public class SelectStepExecutor implements FlowStepExecutor {
                 yield StepExecutionResult.waitInput(
                         "I found a few matches for \"" + hintValue + "\". " + formatChoosePrompt(step, match.candidates()));
             }
-            // Not available now: keep the preference (do not consume) so a later change that makes it
-            // available can honour it; an explicit pick will clear it via applySelection.
+            // NONE: stated value abhi available nahi -> hint KEEP karo (consume nahi), taaki baad me koi
+            // change (e.g. doctor) use available bana de to honour ho sake. (LLM-pick sirf explicit reply pe.)
             case NONE -> {
                 String note = context.getAvailabilityNote();
                 String lead = (note != null && !note.isBlank())
@@ -208,10 +207,55 @@ public class SelectStepExecutor implements FlowStepExecutor {
             }
         }
         if (matched == null) {
+            matched = llmPickOption(context, step, options, optionId); // deterministic fail -> LLM list me se chune
+        }
+        if (matched == null) {
             return StepExecutionResult.waitInput("That option is not in the current list. " + formatChoosePrompt(step, options));
         }
         applySelection(context, step, matched);
         return StepExecutionResult.nextStep();
+    }
+
+    // Deterministic match fail hone par last resort: LLM ko user text + numbered options dekar best match
+    // chunwao. LLM sirf ek NUMBER lautata hai -> index validate karke option; NONE/invalid -> null (list dikhegi).
+    // Sirf failure pe chalta (common formats deterministic hi resolve hote), capped, aur invent nahi kar sakta.
+    private OptionItem llmPickOption(FlowExecutionContext context, FlowStep step, List<OptionItem> options, String userText) {
+        if (llmService == null || options.isEmpty() || userText == null || userText.isBlank()) {
+            return null;
+        }
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < options.size(); i++) {
+            list.append(i + 1).append(". ").append(options.get(i).label()).append("\n");
+        }
+        String prompt = AiPrompts.PICK_FROM_OPTIONS
+                .replace("{message}", userText).replace("{options}", list.toString().strip());
+        LlmResponse resp = llmService.complete(prompt, List.of(), userText, ResponseLimits.OPTION_PICK_TOKENS);
+        if (resp == null) {
+            return null;
+        }
+        context.addTokenUsage(resp.usage());
+        int index = firstNumber(resp.reply()) - 1;
+        if (index < 0 || index >= options.size()) {
+            return null;
+        }
+        log.info("[STEP:SELECT] step={} llm-picked #{} = {}", step.id(), index + 1, options.get(index).id());
+        return options.get(index);
+    }
+
+    // Reply me se pehla number nikaalo ("11"/"option 11" -> 11; "NONE" -> 0). 4+ digit ko invalid maano.
+    private static int firstNumber(String reply) {
+        if (reply == null) {
+            return 0;
+        }
+        StringBuilder digits = new StringBuilder();
+        for (char c : reply.toCharArray()) {
+            if (Character.isDigit(c) && digits.length() < 4) {
+                digits.append(c);
+            } else if (digits.length() > 0) {
+                break;
+            }
+        }
+        return digits.isEmpty() ? 0 : Integer.parseInt(digits.toString());
     }
 
     private StepExecutionResult handleAcceptSuggestion(FlowExecutionContext context, FlowStep step) {
@@ -274,20 +318,8 @@ public class SelectStepExecutor implements FlowStepExecutor {
             return constantOptions(cfg.values());
         }
 
-        Object rawData;
-        if (cfg.source() == OptionSource.TOOL) {
-            if (cfg.tool() == null || cfg.tool().isBlank()) {
-                return null;
-            }
-            ToolResult result = toolExecutionPort.execute(cfg.tool(), Map.of(), false);
-            context.recordToolExecution(cfg.tool(), result.ok(), result.message());
-            if (!result.ok()) {
-                return null;
-            }
-            rawData = FlowExecutionContext.navigatePath(result.output(), cfg.path());
-        } else {
-            rawData = context.resolveStepOutput(cfg.step(), cfg.path());
-        }
+        // STEP_OUTPUT: pehle chale TOOL step ka saved output padho (dobara tool call nahi).
+        Object rawData = context.resolveStepOutput(cfg.step(), cfg.path());
 
         if (!(rawData instanceof List<?> list)) {
             return List.of();
@@ -353,9 +385,6 @@ public class SelectStepExecutor implements FlowStepExecutor {
     private boolean sameOptionSource(OptionsConfig a, OptionsConfig b) {
         if (a == null || b == null || a.source() != b.source()) {
             return false;
-        }
-        if (a.source() == OptionSource.TOOL) {
-            return Objects.equals(a.tool(), b.tool());
         }
         return Objects.equals(a.step(), b.step()) && Objects.equals(a.path(), b.path());
     }
@@ -522,6 +551,20 @@ public class SelectStepExecutor implements FlowStepExecutor {
                             .orElse(null));
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    // Patient ne explicit specialty bola (hint EXACT) par symptom keyword kisi AUR specialty ko imply kare
+    // to ek soft, non-blocking note set karo (confirm pe dikhega). Sirf deterministic keyword se - 0 LLM call.
+    private void noteExplicitVsRecommended(
+            FlowExecutionContext context, FlowStep step, List<OptionItem> options, OptionItem chosen) {
+        if (step.mode() != SelectMode.SUGGEST || step.recommendation() == null) {
+            return;
+        }
+        OptionItem recommended = matchByKeywords(step, options, buildHint(context, step));
+        if (recommended != null && !recommended.id().equals(chosen.id())) {
+            context.setAdvisoryNote("Aapke bataye lakshan ke hisaab se **" + recommended.label()
+                    + "** bhi suitable ho sakta hai — agar specialty badalni ho to batayein.");
         }
     }
 

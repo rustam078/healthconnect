@@ -116,7 +116,7 @@ public class AssistantTurnService {
     private InterpretationOutcome startIntentOutcome(OffFlowDecision decision) {
         InterpretationResult result = new InterpretationResult(
                 InterpretationAction.START_INTENT, decision.intent(), null, null, null,
-                decision.extractedSlots(), Map.of());
+                decision.extractedSlots(), decision.mentions());
         return new InterpretationOutcome(result, true, null, decision.usage());
     }
 

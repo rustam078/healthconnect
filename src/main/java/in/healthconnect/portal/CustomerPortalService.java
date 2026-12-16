@@ -116,6 +116,19 @@ public class CustomerPortalService {
         return reportService.listByPatient(currentUser.requirePatientId());
     }
 
+    // Patient-scoped: appointment pehle mera hona chahiye, phir uski consultation detail.
+    // Appointment mera hai par consultation abhi hui nahi (future/scheduled) -> 404 ki jagah null,
+    // taaki flow gracefully "consultation abhi nahi hui" dikha sake (tool-failure nahi).
+    @Transactional(readOnly = true)
+    public ConsultationResponse myAppointmentConsultation(Integer appointmentId) {
+        assertMyAppointment(appointmentId);
+        try {
+            return consultationService.getByAppointmentId(appointmentId);
+        } catch (ResourceNotFoundException e) {
+            return null;
+        }
+    }
+
     private List<LocalTime> slotsFor(Integer doctorId, DayOfWeek day, LocalDate date, LocalTime notBefore) {
         List<DoctorAvailability> windows = availabilityRepository.findByDoctorIdAndDayOfWeek(doctorId, day);
         if (windows.isEmpty()) {

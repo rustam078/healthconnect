@@ -74,7 +74,11 @@ public class ConfirmStepExecutor implements FlowStepExecutor {
                 ? Placeholders.fill(step.message(), context.getCollectedSlots())
                 : "Please confirm the details below before proceeding:";
 
-        StringBuilder sb = new StringBuilder(header).append(lines)
+        // Soft advisory (explicit specialty vs symptom) - non-blocking, booking rukti nahi.
+        String advisory = context.getAdvisoryNote();
+        String advisoryLine = (advisory != null && !advisory.isBlank()) ? advisory + "\n\n" : "";
+
+        StringBuilder sb = new StringBuilder(advisoryLine).append(header).append(lines)
                 .append("\n\nReply **yes** to confirm or **no** to decline.");
 
         context.setConfirmationPending(true);

@@ -48,6 +48,11 @@ public record FlowStep(
         List<String> prompts,
 
         // LIST: how many items to show per page (deterministic paginated list); null falls back to a default.
-        Integer pageSize
+        Integer pageSize,
+
+        // RESPOND: render a prior step's output OBJECT - {field} in message from that object, plus nested
+        // list sections (e.g. medicines, tests). fromStep = us step ka id jiska output render karna hai.
+        String fromStep,
+        List<ListSection> sections
 ) {
 }

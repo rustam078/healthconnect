@@ -38,9 +38,13 @@ public class OffFlowRouter {
     private final ObjectMapper objectMapper;
 
     // intent != null => us intent ka flow start karo; warna reply seedha user ko dikhao.
-    public record OffFlowDecision(String intent, Map<String, Object> extractedSlots, String reply, TokenUsage usage) {
+    // mentions = HINT slot values (specialty/doctor/time) jo user ne start pe bola - hints ban jaate hain.
+    public record OffFlowDecision(
+            String intent, Map<String, Object> extractedSlots, Map<String, Object> mentions,
+            String reply, TokenUsage usage) {
         public OffFlowDecision {
             extractedSlots = extractedSlots == null ? Map.of() : Map.copyOf(extractedSlots);
+            mentions = mentions == null ? Map.of() : Map.copyOf(mentions);
         }
 
         public boolean isChat() {
@@ -72,10 +76,8 @@ public class OffFlowRouter {
             }
             String intent = text(root.get("intent"));
             if (intent != null && !intent.isBlank()) {
-                JsonNode slotsNode = root.get("extractedSlots");
-                Map<String, Object> slots = (slotsNode != null && slotsNode.isObject())
-                        ? objectMapper.convertValue(slotsNode, MAP_TYPE) : Map.of();
-                return new OffFlowDecision(intent.trim(), slots, null, usage);
+                return new OffFlowDecision(intent.trim(), objectOf(root, "extractedSlots"),
+                        objectOf(root, "mentions"), null, usage);
             }
             String reply = text(root.get("reply"));
             return chat((reply == null || reply.isBlank()) ? FALLBACK_REPLY : reply, usage);
@@ -86,7 +88,12 @@ public class OffFlowRouter {
     }
 
     private OffFlowDecision chat(String reply, TokenUsage usage) {
-        return new OffFlowDecision(null, Map.of(), reply, usage);
+        return new OffFlowDecision(null, Map.of(), Map.of(), reply, usage);
+    }
+
+    private Map<String, Object> objectOf(JsonNode root, String field) {
+        JsonNode node = root.get(field);
+        return (node != null && node.isObject()) ? objectMapper.convertValue(node, MAP_TYPE) : Map.of();
     }
 
     private List<String> realIntentNames(InterpreterContext context) {
@@ -100,13 +107,13 @@ public class OffFlowRouter {
         String intents = context.allowedIntents().stream()
                 .filter(intent -> !CATCH_ALL_INTENT.equalsIgnoreCase(intent.name()))
                 .map(intent -> "- " + intent.name() + ": " + intent.description()
-                        + " | COLLECT: " + collectSlotNames(context, intent.name()))
+                        + " | COLLECT: " + slotNames(context.intentExtractableSlots().get(intent.name()))
+                        + " | HINT: " + slotNames(context.hintableSlots().get(intent.name())))
                 .collect(Collectors.joining("\n"));
         return intents.isBlank() ? "(none)" : intents;
     }
 
-    private String collectSlotNames(InterpreterContext context, String intentName) {
-        List<SlotDefinition> slots = context.intentExtractableSlots().get(intentName);
+    private String slotNames(List<SlotDefinition> slots) {
         if (slots == null || slots.isEmpty()) {
             return "(none)";
         }

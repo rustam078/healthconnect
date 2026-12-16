@@ -46,6 +46,36 @@ class TimeResolverTest {
     }
 
     @Test
+    void resolvesHinglishMeridiemWords() {
+        assertThat(resolver.resolve("4baje sam")).isEqualTo("16:00");   // sam = shaam = PM
+        assertThat(resolver.resolve("3baje sam")).isEqualTo("15:00");
+        assertThat(resolver.resolve("4 baje shaam")).isEqualTo("16:00");
+        assertThat(resolver.resolve("subah 9 baje")).isEqualTo("09:00");
+        assertThat(resolver.resolve("9 baje subah")).isEqualTo("09:00");
+        assertThat(resolver.resolve("dopahar 2 baje")).isEqualTo("14:00");
+        assertThat(resolver.resolve("shaam 4:30 baje")).isEqualTo("16:30");
+    }
+
+    @Test
+    void resolvesAllTheWaysAUserMightSayFourPm() {
+        // "user kuch bhi de sakta hai" - sab 4 PM = 16:00 pe aana chahiye (daytime booking).
+        assertThat(resolver.resolve("16:00")).isEqualTo("16:00");
+        assertThat(resolver.resolve("4pm")).isEqualTo("16:00");
+        assertThat(resolver.resolve("4 oclock")).isEqualTo("16:00");   // bina apostrophe
+        assertThat(resolver.resolve("4 baje")).isEqualTo("16:00");     // daytime: 1-6 baje = PM
+        assertThat(resolver.resolve("4bje")).isEqualTo("16:00");       // baje ka shorthand
+        assertThat(resolver.resolve("4bje sam")).isEqualTo("16:00");
+    }
+
+    @Test
+    void bajeDaytimeHeuristicKeepsMorningHoursAm() {
+        assertThat(resolver.resolve("9 baje")).isEqualTo("09:00");
+        assertThat(resolver.resolve("11 baje")).isEqualTo("11:00");
+        assertThat(resolver.resolve("12 baje")).isEqualTo("12:00");
+        assertThat(resolver.resolve("2 baje")).isEqualTo("14:00");
+    }
+
+    @Test
     void returnsNullForAmbiguousOrInvalidWithoutModel() {
         assertThat(resolver.resolve("2")).isNull();      // 2am or 2pm — ambiguous
         assertThat(resolver.resolve("25:00")).isNull();  // out of range

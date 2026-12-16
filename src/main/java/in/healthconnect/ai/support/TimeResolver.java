@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,6 +24,11 @@ public class TimeResolver {
     private static final Pattern HOUR_MINUTE = Pattern.compile("^(\\d{1,2})[:.](\\d{2})(?:[:.]\\d{2})?$");
     private static final Pattern MILITARY = Pattern.compile("^(\\d{3,4})$");
     private static final Pattern BARE_HOUR = Pattern.compile("^(\\d{1,2})$");
+    // Text me kahin bhi pehla ghanta (optional minute): "4baje sam" se "4" nikaalne ke liye.
+    private static final Pattern FIRST_HOUR = Pattern.compile("(\\d{1,2})(?:[:.](\\d{2}))?");
+    private static final Set<String> PM_WORDS = Set.of(
+            "shaam", "sham", "saam", "sam", "evening", "eve", "raat", "night", "dopahar", "afternoon", "pm");
+    private static final Set<String> AM_WORDS = Set.of("subah", "savere", "sawere", "morning", "am");
 
     public TimeResolver() {
         this.modelGateway = null;
@@ -37,9 +43,9 @@ public class TimeResolver {
     // Particle bina space ke bhi hat jaata hai ("11baje" -> "11"), isliye \\s* (space optional).
     private static String clean(String text) {
         return text.trim().toLowerCase(Locale.ENGLISH)
-                .replace("o'clock", "")
+                .replace("o'clock", "").replace("oclock", "")
                 .replaceAll("^(at|around|by|on|the)\\s+", "")
-                .replaceAll("\\s*(ka|ke|ki|ko|pe|par|baje|wala|wale|wali)$", "")
+                .replaceAll("\\s*(ka|ke|ki|ko|pe|par|baje|bje|wala|wale|wali)$", "")
                 .trim();
     }
 
@@ -53,9 +59,10 @@ public class TimeResolver {
     }
 
     private static String tryDeterministic(String text) {
-        // "baje"/"o'clock" matlab ghanta explicit hai -> bare hour 1-12 ko us daytime hour ki tarah lo.
-        boolean oclock = text.toLowerCase(Locale.ENGLISH).contains("baje")
-                || text.toLowerCase(Locale.ENGLISH).contains("o'clock");
+        // "baje"/"bje"/"o'clock"/"oclock" = ghanta explicit hai -> bare hour daytime ki tarah resolve hota.
+        String lower = text.toLowerCase(Locale.ENGLISH);
+        boolean oclock = lower.contains("baje") || lower.contains("bje")
+                || lower.contains("o'clock") || lower.contains("oclock");
         String cleaned = clean(text);
         switch (cleaned) {
             case "noon", "12 noon", "midday", "dopahar" -> {
@@ -80,7 +87,48 @@ public class TimeResolver {
             return hourMinute;
         }
         String military = fromMilitary(cleaned);
-        return military != null ? military : fromBareHour(cleaned, oclock);
+        if (military != null) {
+            return military;
+        }
+        String hinglish = fromHinglish(cleaned);
+        return hinglish != null ? hinglish : fromBareHour(cleaned, oclock);
+    }
+
+    // Hinglish meridiem + ghanta: "4baje sam"/"4 baje shaam"/"subah 9 baje"/"dopahar 2". Meridiem shabd
+    // kahin bhi ho sakta hai; hour alag se nikaalte hain, phir 12h->24h. null = clear AM/PM nahi mila.
+    private static String fromHinglish(String text) {
+        Boolean pm = meridiemOf(text);
+        if (pm == null) {
+            return null;
+        }
+        Matcher m = FIRST_HOUR.matcher(text);
+        if (!m.find()) {
+            return null;
+        }
+        int hour = Integer.parseInt(m.group(1));
+        int minute = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+        if (hour < 1 || hour > 12 || minute > 59) {
+            return null;
+        }
+        if (hour == 12) {
+            hour = pm ? 12 : 0;
+        } else if (pm) {
+            hour += 12;
+        }
+        return format(hour, minute);
+    }
+
+    // Shabdon me se AM/PM nikaalo (word-level, taaki "sam" kisi bade shabd ke andar galti se match na ho).
+    private static Boolean meridiemOf(String text) {
+        for (String word : text.toLowerCase(Locale.ENGLISH).split("[^a-z]+")) {
+            if (AM_WORDS.contains(word)) {
+                return Boolean.FALSE;
+            }
+            if (PM_WORDS.contains(word)) {
+                return Boolean.TRUE;
+            }
+        }
+        return null;
     }
 
     // "2pm", "2:30 pm", "12am" (-> 00:00), "12pm" (-> 12:00).
@@ -119,8 +167,9 @@ public class TimeResolver {
         return build(digits / 100, digits % 100);
     }
 
-    // Bare hour: unambiguously 24-hour (0 ya >12) hamesha chalta hai ("14" -> 14:00). 1-12 tabhi jab
-    // "baje"/"o'clock" diya ho ("11 baje" -> 11:00); warna ambiguous maana jaata hai (null -> LLM).
+    // Bare hour: 0 ya >12 hamesha 24-hour ("14" -> 14:00). 1-12 tabhi jab "baje/bje/o'clock" diya ho;
+    // tab appointment-daytime assume karte hain -> 1-6 baje = PM (13-18), 7-12 = AM (12 = noon). Bina
+    // "baje" ke 1-12 ambiguous (null -> LLM). Galat guess ho to SELECT slots ki list dikha deta hai.
     private static String fromBareHour(String text, boolean oclock) {
         Matcher m = BARE_HOUR.matcher(text);
         if (!m.matches()) {
@@ -130,7 +179,10 @@ public class TimeResolver {
         if (hour == 0 || hour > 12) {
             return build(hour, 0);
         }
-        return oclock ? build(hour, 0) : null;
+        if (!oclock) {
+            return null;
+        }
+        return (hour >= 1 && hour <= 6) ? build(hour + 12, 0) : build(hour, 0);
     }
 
     private static String build(int hour, int minute) {

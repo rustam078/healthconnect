@@ -37,6 +37,8 @@ public class FlowExecutionContext {
     private String currentStepId;
     // Per-turn note: the stated value the current options were narrowed by (e.g. a time), for clearer prompts.
     private String availabilityNote;
+    // Per-turn soft advisory: patient ne explicit specialty bola par symptom kisi aur ko imply karta hai.
+    private String advisoryNote;
     private List<OptionItem> availableOptions;
     private OptionItem selectedOption;
     private OptionItem pendingSuggestion;

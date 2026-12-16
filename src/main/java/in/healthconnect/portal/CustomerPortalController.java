@@ -53,6 +53,12 @@ public class CustomerPortalController {
         return ResponseEntity.ok(ApiResponse.success("Appointment cancelled"));
     }
 
+    // Patient-scoped consultation detail (diagnosis, medicines, tests) for one of my appointments.
+    @GetMapping("/appointments/{id}/consultation")
+    public ResponseEntity<ApiResponse<ConsultationResponse>> myAppointmentConsultation(@PathVariable Integer id) {
+        return ResponseEntity.ok(ApiResponse.success(service.myAppointmentConsultation(id)));
+    }
+
 
     @GetMapping("/reports")
     public ResponseEntity<ApiResponse<List<ReportResponse>>> myReports() {
