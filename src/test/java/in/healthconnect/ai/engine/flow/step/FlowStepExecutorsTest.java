@@ -15,7 +15,6 @@ import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.flow.value.DataReference;
 import in.healthconnect.ai.intent.flow.config.DisplayConfig;
 import in.healthconnect.ai.intent.flow.config.ListSection;
-import tools.jackson.databind.json.JsonMapper;
 import in.healthconnect.ai.intent.flow.config.FilterConfig;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
@@ -765,41 +764,5 @@ class FlowStepExecutorsTest {
                 .contains("Diagnosis:** Gastritis")
                 .contains("- Pantop (40mg, OD)")
                 .contains("No tests advised.");
-    }
-
-    @Test
-    void qaStepShowsDetailFirstThenAnswersGroundedThenExitsOnBas() {
-        LlmService stubLlm = new LlmService(null) {
-            @Override
-            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
-                return new LlmResponse("Pantop acidity kam karta hai.", TokenUsage.none());
-            }
-        };
-        QaStepExecutor qa = new QaStepExecutor(stubLlm, JsonMapper.builder().build());
-        FlowStep step = FlowStep.builder()
-                .id("ask").type(StepType.QA)
-                .fromStep("fetch_consultation")
-                .message("**Diagnosis:** {diagnosis}")
-                .prompt("Kuch poochein ya bas likhein.")
-                .build();
-        FlowExecutionContext ctx = emptyCtx("ask");
-        ctx.getStepOutputs().put("fetch_consultation", Map.of("diagnosis", "Gastritis"));
-
-        // 1. First entry (pick turn) -> detail + prompt, waits.
-        ctx.setRawUserMessage("2");
-        StepExecutionResult first = qa.execute(ctx, step);
-        assertThat(first.status()).isEqualTo(Status.WAIT_INPUT);
-        assertThat(first.message()).contains("Gastritis").contains("bas likhein");
-
-        // 2. A question -> grounded answer, still waiting.
-        ctx.setRawUserMessage("ye medicine kis liye hai?");
-        StepExecutionResult ans = qa.execute(ctx, step);
-        assertThat(ans.status()).isEqualTo(Status.WAIT_INPUT);
-        assertThat(ans.message()).contains("Pantop acidity");
-
-        // 3. "bas" -> flow completes.
-        ctx.setRawUserMessage("bas");
-        StepExecutionResult done = qa.execute(ctx, step);
-        assertThat(done.status()).isEqualTo(Status.COMPLETED);
     }
 }

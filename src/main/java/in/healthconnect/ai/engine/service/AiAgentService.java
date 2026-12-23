@@ -179,7 +179,8 @@ public class AiAgentService {
         }
     }
 
-    // One line per tool: name, description, and its input fields (* = required) - from the tool's schema.
+    // One line per tool: name, description, input fields (* = required). Output schema yahan nahi bhejte -
+    // agent ko tool call karne ke liye output nahi chahiye (wo real result dekh leta); token bachao.
     private String toolCatalog(List<AiTool> tools) {
         StringBuilder sb = new StringBuilder();
 
@@ -190,8 +191,6 @@ public class AiAgentService {
                     .append(tool.getDescription() == null ? "" : tool.getDescription())
                     .append("\n   Inputs: ")
                     .append(inputFields(tool.getInputSchema()))
-                    .append("\n   Output: ")
-                    .append(outputFields(tool.getOutputSchema()))
                     .append("\n\n");
         }
 
@@ -236,51 +235,6 @@ public class AiAgentService {
             log.warn("[AGENT] Invalid input schema: {}", e.getMessage());
             return "Schema unavailable";
         }
-    }
-
-    private String outputFields(String schemaJson) {
-        if (schemaJson == null || schemaJson.isBlank()) {
-            return "Not defined";
-        }
-
-        try {
-            JsonNode schema = objectMapper.readTree(schemaJson);
-
-            String type = schema.path("type").asString("unknown");
-
-            if ("array".equals(type)) {
-                JsonNode items = schema.path("items");
-                return "Array of " + objectFields(items);
-            }
-
-            if ("object".equals(type)) {
-                return objectFields(schema);
-            }
-
-            return type;
-
-        } catch (Exception e) {
-            log.warn("[AGENT] Invalid output schema: {}", e.getMessage());
-            return "Schema unavailable";
-        }
-    }
-
-    private String objectFields(JsonNode schema) {
-        JsonNode props = schema.path("properties");
-
-        List<String> fields = new ArrayList<>();
-
-        props.propertyNames().forEach(name -> {
-            JsonNode field = props.path(name);
-
-            String type = field.path("type").asString("unknown");
-
-            fields.add(name + ": " + type);
-        });
-
-        return fields.isEmpty()
-                ? schema.path("type").asString("object")
-                : "{" + String.join(", ", fields) + "}";
     }
 
     // If the reply is a {"tool":...,"args":...} object, parse it; otherwise it's a normal text reply.

@@ -7,6 +7,7 @@ import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.IntentInfo;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.SlotDefinition;
+import in.healthconnect.ai.intent.entity.AgentMode;
 import in.healthconnect.ai.intent.entity.AiIntent;
 import in.healthconnect.ai.intent.entity.AiIntentFlow;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
@@ -32,9 +33,9 @@ import java.util.Set;
  * Builds an {@link InterpreterContext} from the current conversation/flow state,
  * enabled intents in {@link AiIntentRepository}, and their active flows in {@link AiIntentFlowRepository}.
  * <p>
- * Only {@code GENERAL} (catch-all) or enabled intents with a valid, parseable active flow
- * (verified by {@link FlowDefinitionValidator}) are included in {@code allowedIntents}
- * and {@code intentExtractableSlots}.
+ * Candidates in {@code allowedIntents}: {@code GENERAL} (catch-all), AGENT-mode intents (no flow
+ * needed - LLM + tools se chalte), and FLOW intents with a valid, parseable active flow
+ * (verified by {@link FlowDefinitionValidator}).
  */
 @Component
 @RequiredArgsConstructor
@@ -169,6 +170,14 @@ public class InterpreterContextBuilder {
             }
             String intentName = intent.getName().trim();
             if (CATCH_ALL_INTENT.equalsIgnoreCase(intentName)) {
+                allowedIntents.add(new IntentInfo(intentName, intent.getDescription()));
+                intentExtractableSlots.put(intentName, List.of());
+                hintableSlots.put(intentName, List.of());
+                continue;
+            }
+
+            // AGENT intent ka koi flow nahi hota — description se hi routing candidate (LLM + tools se chalta).
+            if (intent.getMode() == AgentMode.AGENT) {
                 allowedIntents.add(new IntentInfo(intentName, intent.getDescription()));
                 intentExtractableSlots.put(intentName, List.of());
                 hintableSlots.put(intentName, List.of());

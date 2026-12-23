@@ -42,7 +42,7 @@ public class AiTool extends BaseEntity {
     private String inputSchema;      // standard JSON Schema (properties + required)
 
     @Column(name = "output_schema", columnDefinition = "TEXT")
-    private String outputSchema;     // standard JSON Schema (documentation)
+    private String outputSchema;     // JSON Schema: documents the output AND trims it (only these item fields reach the LLM)
 
     @Column(name = "result_path", length = 100)
     private String resultPath;       // where the useful data sits, e.g. "data" / "data.content"

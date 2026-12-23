@@ -38,6 +38,24 @@ public class ModelGateway {
         return cachedClient;
     }
 
+    // Per-call runtime options: maxTokens override PLUS the model's temperature & thinking-off flag. Zaruri -
+    // warna sirf maxTokens set karne pe model ka enable_thinking=false drop ho jaata (reasoning wapas on,
+    // output tokens blast). maxOutputTokens null = sirf thinking-off/temperature carry hoti.
+    public OpenAiChatOptions.Builder callOptions(Integer maxOutputTokens) {
+        AiModel model = modelRepository.findFirstByEnabledTrueAndDeletedFalseOrderByIdAsc().orElse(null);
+        OpenAiChatOptions.Builder options = OpenAiChatOptions.builder();
+        if (maxOutputTokens != null) {
+            options.maxTokens(maxOutputTokens);
+        }
+        if (model != null && model.getTemperature() != null) {
+            options.temperature(model.getTemperature());
+        }
+        if (model != null && Boolean.FALSE.equals(model.getReasoning())) {
+            options.extraBody(Map.of("chat_template_kwargs", Map.of("enable_thinking", false)));
+        }
+        return options;
+    }
+
     // Programmatic construction - endpoint/key/model from the DB; temperature/maxTokens applied only when set.
     private ChatClient build(AiModel model) {
         OpenAiChatOptions.Builder options = OpenAiChatOptions.builder()

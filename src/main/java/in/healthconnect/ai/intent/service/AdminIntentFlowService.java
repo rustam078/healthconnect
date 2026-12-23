@@ -33,9 +33,24 @@ public class AdminIntentFlowService {
         return flowRepository.findAll();
     }
 
+    // Ek intent = ek active flow. Pehle se active flow ho to usi ko update karo (naya row nahi); purane
+    // active duplicates inactive kar do taaki interpreter ko hamesha ek hi flow mile.
     public AiIntentFlow create(String flowJson) {
         FlowDefinition definition = validator.validate(flowJson);
-        return flowRepository.save(apply(new AiIntentFlow(), definition, flowJson, true));
+        AiIntent intent = intentByName(definition.intent());
+        List<AiIntentFlow> actives = flowRepository.findByIntent_IdInAndActiveTrueOrderByIdDesc(List.of(intent.getId()));
+        AiIntentFlow target = actives.isEmpty() ? new AiIntentFlow() : deactivateExtras(actives);
+        return flowRepository.save(apply(target, definition, flowJson, true));
+    }
+
+    // Sabse naya active flow lauta do; baaki active duplicates ko inactive mark karo (purani galti saaf).
+    private AiIntentFlow deactivateExtras(List<AiIntentFlow> actives) {
+        if (actives.size() > 1) {
+            List<AiIntentFlow> extras = actives.subList(1, actives.size());
+            extras.forEach(f -> f.setActive(false));
+            flowRepository.saveAll(extras);
+        }
+        return actives.get(0);
     }
 
     public AiIntentFlow update(Integer id, String flowJson) {

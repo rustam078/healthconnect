@@ -167,9 +167,8 @@ public class FlowExecutionEngine {
                 );
             }
             case ASK_QUESTION -> {
-                // SELECT (grounded), LIST (deterministic) ya QA (grounded Q&A) step apna executor chalaye.
-                if (isSelectStep(flow, state.currentStepId()) || isListStep(flow, state.currentStepId())
-                        || isQaStep(flow, state.currentStepId())) {
+                // SELECT (grounded) ya LIST (deterministic) step apna executor chalaye.
+                if (isSelectStep(flow, state.currentStepId()) || isListStep(flow, state.currentStepId())) {
                     FlowExecutionContext ctx = contextFrom(state, flow, turn, interp);
                     yield executeLoop(sessionId, ctx);
                 }
@@ -211,8 +210,8 @@ public class FlowExecutionEngine {
             }
             case CHANGE_VALUE -> handleChangeValue(turn, state, flow);
             case UNKNOWN -> {
-                // LIST ("more"/number) ya QA ("bas"/sawaal) pe UNKNOWN bhi executor ko do, pause nahi.
-                if (isListStep(flow, state.currentStepId()) || isQaStep(flow, state.currentStepId())) {
+                // LIST ("more"/number) pe UNKNOWN bhi executor ko do, pause nahi.
+                if (isListStep(flow, state.currentStepId())) {
                     FlowExecutionContext ctx = contextFrom(state, flow, turn, interp);
                     yield executeLoop(sessionId, ctx);
                 }
@@ -359,11 +358,6 @@ public class FlowExecutionEngine {
     // True when the paused step is a LIST — so "more"/a number/anything is routed to its own deterministic executor.
     private boolean isListStep(FlowDefinition flow, String stepId) {
         return isStepType(flow, stepId, StepType.LIST);
-    }
-
-    // True when the paused step is a QA — so a question/anything is routed to its own grounded executor.
-    private boolean isQaStep(FlowDefinition flow, String stepId) {
-        return isStepType(flow, stepId, StepType.QA);
     }
 
     private boolean isStepType(FlowDefinition flow, String stepId, StepType type) {

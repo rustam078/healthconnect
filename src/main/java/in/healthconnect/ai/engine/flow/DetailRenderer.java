@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 // Ek data OBJECT ko readable text me render karta hai: message me {field} us object se, phir har
-// configured list section (jaise medicines/tests) ko per-item template se. RESPOND aur QA dono use karte.
+// configured list section (jaise medicines/tests) ko per-item template se. RESPOND step use karta hai.
 public final class DetailRenderer {
 
     private DetailRenderer() {

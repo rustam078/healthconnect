@@ -14,7 +14,6 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.metadata.Usage;
-import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -47,7 +46,8 @@ public class LlmService {
                     .messages(toMessages(history))
                     .user(userMessage);
             if (maxOutputTokens != null) {
-                request = request.options(OpenAiChatOptions.builder().maxTokens(maxOutputTokens));
+                // Options ModelGateway se banao taaki thinking-off/temperature saath rahein (warna reasoning on ho jaata).
+                request = request.options(modelGateway.callOptions(maxOutputTokens));
             }
             ChatResponse response = request.call().chatResponse();
             String reply = response.getResult().getOutput().getText();

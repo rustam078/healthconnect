@@ -10,7 +10,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 // The gate every tool call goes through: find the tool (DB) -> check required inputs (JSON Schema) ->
 // confirm-guard (write tools) -> run by type (API or SQL) -> return a result. The engine always comes
@@ -47,7 +50,48 @@ public class ToolExecutor {
         if (tool.isConfirmRequired() && !"true".equals(String.valueOf(inputs.get("__confirmed")))) {
             return fail("this tool needs confirmation first");
         }
-        return runByType(tool, inputs);
+        return project(runByType(tool, inputs), tool.getOutputSchema());
+    }
+
+    // Output ko schema ke declared item fields tak trim karo (LLM input chhota). Blank/no-properties schema = no-op.
+    private ToolResult project(ToolResult result, String outputSchema) {
+        if (!result.ok() || result.output() == null || outputSchema == null || outputSchema.isBlank()) {
+            return result;
+        }
+        Set<String> keep = schemaFieldNames(outputSchema);
+        return keep.isEmpty() ? result : new ToolResult(true, projectValue(result.output(), keep), result.message());
+    }
+
+    // Schema ke item object ke property naam: array -> items.properties, warna properties. Bad schema -> empty (no-op).
+    private Set<String> schemaFieldNames(String outputSchema) {
+        try {
+            JsonNode root = objectMapper.readTree(outputSchema);
+            JsonNode item = "array".equals(root.path("type").asString()) ? root.path("items") : root;
+            Set<String> names = new LinkedHashSet<>();
+            for (String name : item.path("properties").propertyNames()) {
+                names.add(name);
+            }
+            return names;
+        } catch (Exception e) {
+            return Set.of();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object projectValue(Object value, Set<String> keep) {
+        if (value instanceof Collection<?> list) {
+            return list.stream().map(item -> projectValue(item, keep)).toList();
+        }
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            ((Map<String, Object>) map).forEach((k, v) -> {
+                if (keep.contains(k)) {
+                    out.put(k, v);
+                }
+            });
+            return out;
+        }
+        return value;   // scalar — jaise ka taisa
     }
 
     // SQL tools run a query; everything else is an API call.
