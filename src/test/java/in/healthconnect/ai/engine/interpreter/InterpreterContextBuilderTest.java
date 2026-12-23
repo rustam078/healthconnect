@@ -159,22 +159,23 @@ class InterpreterContextBuilderTest {
                 .build();
         FlowDefinition pinnedFlow = new FlowDefinition("BOOK_APPOINTMENT", "Book Appointment", List.of(step1, step2));
 
-        ConversationStateView stateView = new ConversationStateView(
-                10,
-                1,
-                "BOOK_APPOINTMENT",
-                101,
-                "select_specialty",
-                Map.of("appointmentReason", "headache", "doctorId", 12),
-                List.of(new OptionItem("3", "Neurology")),
-                null,
-                new OptionItem("3", "Neurology"),
-                false,
-                Map.of(),
-                FlowExecutionStatus.ACTIVE,
-                Instant.now(),
-                Instant.now()
-        );
+        ConversationStateView stateView = ConversationStateView.builder()
+                .id(10)
+                .conversationId(1)
+                .activeIntent("BOOK_APPOINTMENT")
+                .flowId(101)
+                .currentStepId("select_specialty")
+                .collectedSlots(Map.of("appointmentReason", "headache", "doctorId", 12))
+                .stepOutputs(Map.of())
+                .availableOptions(List.of(new OptionItem("3", "Neurology")))
+                .pendingSuggestion(new OptionItem("3", "Neurology"))
+                .confirmationPending(false)
+                .pendingConfirmation(Map.of())
+                .status(FlowExecutionStatus.ACTIVE)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .hints(Map.of())
+                .build();
         List<ChatTurn> recent = List.of(new ChatTurn(MessageRole.USER, "I have a headache"));
 
         InterpreterContextBuilder builder = new InterpreterContextBuilder(

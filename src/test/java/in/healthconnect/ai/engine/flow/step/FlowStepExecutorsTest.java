@@ -131,7 +131,7 @@ class FlowStepExecutorsTest {
     @Test
     void selectRendersOptionLabelFromDisplayTemplate() {
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
                 .mode(SelectMode.CHOOSE)
@@ -152,7 +152,7 @@ class FlowStepExecutorsTest {
     @Test
     void selectBuildsOptionsFromConstantInlineList() {
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep genderStep = FlowStep.builder()
                 .id("select_gender").type(StepType.SELECT).required(true).prompt("Select gender:")
                 .mode(SelectMode.CHOOSE)
@@ -177,7 +177,7 @@ class FlowStepExecutorsTest {
     void selectJumpsBackWithMessageWhenNoOptionsAndOnEmptyGoToSet() {
         // stepOutputs me kuch seed nahi -> options empty -> GOTO (onEmptyGoTo) chale.
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep dateStep = collectStep("collect_date", "date", ValueType.DATE, true, "Which date?");
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
@@ -213,7 +213,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Which doctor would you like?")
                 .mode(SelectMode.CHOOSE)
@@ -253,7 +253,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep chooseStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -291,7 +291,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -327,7 +327,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -364,7 +364,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
 
         FlowStep selectDoctor = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true)
@@ -418,7 +418,7 @@ class FlowStepExecutorsTest {
                         return new LlmResponse("", TokenUsage.none());
                     }
                 },
-                new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -448,7 +448,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -480,7 +480,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
 
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
@@ -506,7 +506,7 @@ class FlowStepExecutorsTest {
                 Map.of("id", 5, "name", "Cardiology"),
                 Map.of("id", 7, "name", "General Medicine"));
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
@@ -537,7 +537,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()));
 
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)

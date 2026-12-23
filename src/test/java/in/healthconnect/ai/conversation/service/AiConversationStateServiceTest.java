@@ -139,7 +139,8 @@ class AiConversationStateServiceTest {
                     intentRepo,
                     flowRepo,
                     new FlowDefinitionValidator(mapper),
-                    mapper
+                    new ConversationStateJsonCodec(mapper),
+                    new ConversationStateMapper(new ConversationStateJsonCodec(mapper))
             );
         }
 

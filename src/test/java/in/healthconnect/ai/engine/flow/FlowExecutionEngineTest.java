@@ -9,12 +9,15 @@ import in.healthconnect.ai.conversation.repository.AiConversationRepository;
 import in.healthconnect.ai.conversation.repository.AiConversationStateRepository;
 import in.healthconnect.ai.conversation.service.AiConversationStateService;
 import in.healthconnect.ai.conversation.service.AiConversationStateService.ResumedConversationState;
+import in.healthconnect.ai.conversation.service.ConversationStateJsonCodec;
+import in.healthconnect.ai.conversation.service.ConversationStateMapper;
 import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.flow.step.CollectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ConfirmStepExecutor;
 import in.healthconnect.ai.engine.flow.step.RespondStepExecutor;
 import in.healthconnect.ai.engine.flow.OptionMatcher;
+import in.healthconnect.ai.engine.flow.step.SelectOptionLoader;
 import in.healthconnect.ai.engine.flow.step.SelectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ToolStepExecutor;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
@@ -225,7 +228,9 @@ class FlowExecutionEngineTest {
             );
 
             stateService = new AiConversationStateService(
-                    convRepo, stateRepo, intentRepo, flowRepo, new FlowDefinitionValidator(mapper), mapper);
+                    convRepo, stateRepo, intentRepo, flowRepo, new FlowDefinitionValidator(mapper),
+                    new ConversationStateJsonCodec(mapper),
+                    new ConversationStateMapper(new ConversationStateJsonCodec(mapper)));
 
             LlmService stubLlm = new LlmService(null) {
                 @Override
@@ -264,7 +269,7 @@ class FlowExecutionEngineTest {
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
                             new SelectStepExecutor(stubLlm,
-                                    new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()),
+                                    new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools())),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),
                             new RespondStepExecutor()

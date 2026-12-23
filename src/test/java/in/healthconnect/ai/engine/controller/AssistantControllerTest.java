@@ -1,6 +1,8 @@
 package in.healthconnect.ai.engine.controller;
 
 import in.healthconnect.ai.conversation.controller.ConversationController;
+import in.healthconnect.ai.conversation.service.ConversationStateJsonCodec;
+import in.healthconnect.ai.conversation.service.ConversationStateMapper;
 import in.healthconnect.ai.conversation.dto.ConversationStateView;
 import in.healthconnect.ai.conversation.dto.TokenUsage;
 import in.healthconnect.ai.conversation.entity.AiConversation;
@@ -22,6 +24,7 @@ import in.healthconnect.ai.engine.flow.step.CollectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ConfirmStepExecutor;
 import in.healthconnect.ai.engine.flow.step.RespondStepExecutor;
 import in.healthconnect.ai.engine.flow.OptionMatcher;
+import in.healthconnect.ai.engine.flow.step.SelectOptionLoader;
 import in.healthconnect.ai.engine.flow.step.SelectStepExecutor;
 import in.healthconnect.ai.engine.flow.step.ToolStepExecutor;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
@@ -223,7 +226,9 @@ class AssistantControllerTest {
             FlowDefinitionValidator validator = new FlowDefinitionValidator(mapper);
             InterpreterContextBuilder contextBuilder = new InterpreterContextBuilder(intentRepo, flowRepo, validator);
             MessageInterpreter interpreter = new MessageInterpreter(llm, mapper, new InterpretationValidator());
-            stateService = new AiConversationStateService(convRepo, stateRepo, intentRepo, flowRepo, validator, mapper);
+            stateService = new AiConversationStateService(
+                    convRepo, stateRepo, intentRepo, flowRepo, validator, new ConversationStateJsonCodec(mapper),
+                    new ConversationStateMapper(new ConversationStateJsonCodec(mapper)));
             ConversationStore convStore = new ConversationStore(convRepo, null) {
                 @Override
                 public AiConversationMessage addUser(Integer conversationId, String content) {
@@ -258,7 +263,7 @@ class AssistantControllerTest {
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
                             new SelectStepExecutor(llm,
-                                    new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()),
+                                    new OptionMatcher(new TimeResolver(), new DateResolver()), new SelectOptionLoader(new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools())),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),
                             new RespondStepExecutor()

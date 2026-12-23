@@ -21,10 +21,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
-
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,17 +37,14 @@ public class AiConversationStateService {
 
     private static final Logger log = LoggerFactory.getLogger(AiConversationStateService.class);
     private static final String CATCH_ALL_INTENT = "GENERAL";
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
-    };
-    private static final TypeReference<List<OptionItem>> OPTION_LIST_TYPE = new TypeReference<>() {
-    };
 
     private final AiConversationRepository conversationRepository;
     private final AiConversationStateRepository stateRepository;
     private final AiIntentRepository intentRepository;
     private final AiIntentFlowRepository flowRepository;
     private final FlowDefinitionValidator flowValidator;
-    private final ObjectMapper objectMapper;
+    private final ConversationStateJsonCodec jsonCodec;
+    private final ConversationStateMapper stateMapper;
 
     public record ResumedConversationState(ConversationStateView state, FlowDefinition pinnedFlow) {
     }
@@ -67,7 +60,7 @@ public class AiConversationStateService {
     @Transactional(readOnly = true)
     public Optional<ConversationStateView> findState(Integer conversationId, String userRef) {
         requireOwnedConversation(conversationId, userRef);
-        return stateRepository.findByConversationId(conversationId).map(this::toView);
+        return stateRepository.findByConversationId(conversationId).map(stateMapper::toView);
     }
 
     @Transactional(readOnly = true)
@@ -77,7 +70,7 @@ public class AiConversationStateService {
         if (existing.isEmpty()) {
             return Optional.empty();
         }
-        ConversationStateView view = toView(existing.get());
+        ConversationStateView view = stateMapper.toView(existing.get());
         FlowDefinition pinnedFlow = null;
         // Sirf FLOW-mode intent ka pinned flow load hota; AGENT-mode active intent ka koi flow nahi.
         if (view.status() == FlowExecutionStatus.ACTIVE
@@ -143,12 +136,12 @@ public class AiConversationStateService {
                 state.getAvailableOptionsJson(), state.getSelectedOptionJson(), state.getPendingSuggestionJson(),
                 state.isConfirmationPending(), state.getPendingConfirmationJson());
         clearFlowMetadata(state);                 // current flow fields clear; pausedFlowJson neeche set hota
-        state.setPausedFlowJson(writeJson(snapshot));
+        state.setPausedFlowJson(jsonCodec.write(snapshot));
         state.setActiveIntent(agentIntentName.trim());
         state.setStatus(FlowExecutionStatus.ACTIVE);
         log.info("[STATE] pauseForAgent convId={} pausedIntent={} agent={}",
                 conversationId, snapshot.activeIntent(), agentIntentName);
-        return toView(stateRepository.save(state));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     // Agent khatam -> rukey hue flow ko wapas chalu karo. Koi paused flow na ho to null (normal exit).
@@ -159,7 +152,7 @@ public class AiConversationStateService {
         if (state.getPausedFlowJson() == null || state.getPausedFlowJson().isBlank()) {
             return null;
         }
-        PausedFlow p = readPausedFlow(state.getPausedFlowJson());
+        PausedFlow p = jsonCodec.read(state.getPausedFlowJson(), PausedFlow.class, "paused flow");
         state.setActiveIntent(p.activeIntent());
         state.setFlowId(p.flowId());
         state.setCurrentStepId(p.currentStepId());
@@ -175,7 +168,7 @@ public class AiConversationStateService {
         state.setStatus(FlowExecutionStatus.ACTIVE);
         log.info("[STATE] resumePausedFlow convId={} intent={} step={}",
                 conversationId, p.activeIntent(), p.currentStepId());
-        return toView(stateRepository.save(state));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     // Paused flow ka snapshot padho (agent turn me reminder dikhane ke liye); koi na ho to empty.
@@ -185,15 +178,7 @@ public class AiConversationStateService {
         return stateRepository.findByConversationId(conversationId)
                 .map(AiConversationState::getPausedFlowJson)
                 .filter(json -> json != null && !json.isBlank())
-                .map(this::readPausedFlow);
-    }
-
-    private PausedFlow readPausedFlow(String json) {
-        try {
-            return objectMapper.readValue(json, PausedFlow.class);
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Corrupted paused flow JSON", e);
-        }
+                .map(json -> jsonCodec.read(json, PausedFlow.class, "paused flow"));
     }
 
     // AGENT-mode intent "active" mark karo (koi flow nahi) taaki agle turns router ke bajaye agent ko jaayein.
@@ -209,7 +194,7 @@ public class AiConversationStateService {
         state.setActiveIntent(intentName.trim());
         state.setStatus(FlowExecutionStatus.ACTIVE);
         log.info("[STATE] start agent convId={} intent={}", conversationId, intentName);
-        return toView(stateRepository.save(state));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     // Is active intent ka mode FLOW hai? (AGENT ho to pinned flow load nahi karna.) Unknown -> FLOW maan lo.
@@ -250,7 +235,7 @@ public class AiConversationStateService {
         AiConversationState state = requireState(conversationId);
         requireActive(state);
 
-        Map<String, Object> merged = new LinkedHashMap<>(readMap(state.getCollectedSlotsJson()));
+        Map<String, Object> merged = new LinkedHashMap<>(jsonCodec.readMap(state.getCollectedSlotsJson()));
         if (updates != null) {
             updates.forEach((key, val) -> {
                 if (key != null && !key.isBlank()) {
@@ -262,8 +247,8 @@ public class AiConversationStateService {
                 }
             });
         }
-        state.setCollectedSlotsJson(writeJson(merged));
-        return toView(stateRepository.save(state));
+        state.setCollectedSlotsJson(jsonCodec.write(merged));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     // Store the user's up-front SELECT mentions as soft hints, to be resolved when their step is reached.
@@ -277,7 +262,7 @@ public class AiConversationStateService {
         AiConversationState state = requireState(conversationId);
         requireActive(state);
 
-        Map<String, Object> merged = new LinkedHashMap<>(readMap(state.getHintsJson()));
+        Map<String, Object> merged = new LinkedHashMap<>(jsonCodec.readMap(state.getHintsJson()));
         if (newHints != null) {
             newHints.forEach((key, val) -> {
                 if (key != null && !key.isBlank() && val != null) {
@@ -285,8 +270,8 @@ public class AiConversationStateService {
                 }
             });
         }
-        state.setHintsJson(merged.isEmpty() ? null : writeJson(merged));
-        return toView(stateRepository.save(state));
+        state.setHintsJson(merged.isEmpty() ? null : jsonCodec.write(merged));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     // Overwrite the stored hints with exactly this set (so a hint consumed at its step is dropped).
@@ -298,8 +283,8 @@ public class AiConversationStateService {
     ) {
         requireOwnedConversation(conversationId, userRef);
         AiConversationState state = requireState(conversationId);
-        state.setHintsJson(hints == null || hints.isEmpty() ? null : writeJson(hints));
-        return toView(stateRepository.save(state));
+        state.setHintsJson(hints == null || hints.isEmpty() ? null : jsonCodec.write(hints));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     // Step-state snapshot ek param-object me (pehle updateStepState ke 8-9 params the). stepOutputUpdates
@@ -324,23 +309,23 @@ public class AiConversationStateService {
         state.setCurrentStepId(update.stepId());
         Map<String, Object> outputs = update.stepOutputUpdates();
         if (outputs != null && !outputs.isEmpty()) {
-            Map<String, Object> mergedOutputs = new LinkedHashMap<>(readMap(state.getStepOutputsJson()));
+            Map<String, Object> mergedOutputs = new LinkedHashMap<>(jsonCodec.readMap(state.getStepOutputsJson()));
             outputs.forEach((k, v) -> {
                 if (k != null && !k.isBlank() && v != null) {
                     mergedOutputs.put(k, v);
                 }
             });
-            state.setStepOutputsJson(writeJson(mergedOutputs));
+            state.setStepOutputsJson(jsonCodec.write(mergedOutputs));
         }
         List<OptionItem> opts = update.availableOptions();
-        state.setAvailableOptionsJson(opts == null || opts.isEmpty() ? null : writeJson(opts));
-        state.setSelectedOptionJson(update.selectedOption() == null ? null : writeJson(update.selectedOption()));
-        state.setPendingSuggestionJson(update.pendingSuggestion() == null ? null : writeJson(update.pendingSuggestion()));
+        state.setAvailableOptionsJson(opts == null || opts.isEmpty() ? null : jsonCodec.write(opts));
+        state.setSelectedOptionJson(update.selectedOption() == null ? null : jsonCodec.write(update.selectedOption()));
+        state.setPendingSuggestionJson(update.pendingSuggestion() == null ? null : jsonCodec.write(update.pendingSuggestion()));
         state.setConfirmationPending(update.confirmationPending());
         Map<String, Object> pending = update.pendingConfirmation();
         state.setPendingConfirmationJson(
-                update.confirmationPending() && pending != null && !pending.isEmpty() ? writeJson(pending) : null);
-        return toView(stateRepository.save(state));
+                update.confirmationPending() && pending != null && !pending.isEmpty() ? jsonCodec.write(pending) : null);
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     @Transactional
@@ -368,7 +353,7 @@ public class AiConversationStateService {
         state.setConfirmationPending(false);
         state.setPendingConfirmationJson(null);
         log.info("[STATE] finishFlow convId={} intent={} status={}", conversationId, state.getActiveIntent(), terminalStatus);
-        return toView(stateRepository.save(state));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     private ConversationStateView initializeIntentState(
@@ -391,7 +376,7 @@ public class AiConversationStateService {
             state.setActiveIntent(null);
             state.setStatus(FlowExecutionStatus.IDLE);
             log.info("[STATE] init catch-all GENERAL convId={} status=IDLE", state.getConversationId());
-            return toView(stateRepository.save(state));
+            return stateMapper.toView(stateRepository.save(state));
         }
 
         AiIntentFlow activeFlow = flowRepository.findFirstByIntent_IdAndActiveTrueOrderByIdDesc(intent.getId())
@@ -403,13 +388,13 @@ public class AiConversationStateService {
         state.setActiveIntent(intent.getName());
         state.setFlowId(activeFlow.getId());
         state.setCurrentStepId(definition.steps().getFirst().id());
-        state.setCollectedSlotsJson(initialSlots == null || initialSlots.isEmpty() ? null : writeJson(initialSlots));
+        state.setCollectedSlotsJson(initialSlots == null || initialSlots.isEmpty() ? null : jsonCodec.write(initialSlots));
         state.setStatus(FlowExecutionStatus.ACTIVE);
         log.info("[STATE] init flow convId={} intent={} flowId={} step={} initialSlotKeys={}",
                 state.getConversationId(), state.getActiveIntent(), state.getFlowId(),
                 state.getCurrentStepId(),
                 initialSlots == null ? List.of() : initialSlots.keySet());
-        return toView(stateRepository.save(state));
+        return stateMapper.toView(stateRepository.save(state));
     }
 
     private void clearFlowMetadata(AiConversationState state) {
@@ -458,70 +443,6 @@ public class AiConversationStateService {
         if (state.getStatus() != FlowExecutionStatus.ACTIVE) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Conversation flow is not ACTIVE (current status: " + state.getStatus() + ")");
-        }
-    }
-
-    private ConversationStateView toView(AiConversationState state) {
-        return new ConversationStateView(
-                state.getId(),
-                state.getConversationId(),
-                state.getActiveIntent(),
-                state.getFlowId(),
-                state.getCurrentStepId(),
-                readMap(state.getCollectedSlotsJson()),
-                readMap(state.getStepOutputsJson()),
-                readOptionList(state.getAvailableOptionsJson()),
-                readOption(state.getSelectedOptionJson()),
-                readOption(state.getPendingSuggestionJson()),
-                state.isConfirmationPending(),
-                readMap(state.getPendingConfirmationJson()),
-                state.getStatus(),
-                state.getCreatedAt(),
-                state.getUpdatedAt(),
-                readMap(state.getHintsJson())
-        );
-    }
-
-    private String writeJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to serialize state JSON", e);
-        }
-    }
-
-    private Map<String, Object> readMap(String json) {
-        if (json == null || json.isBlank()) {
-            return Map.of();
-        }
-        try {
-            Map<String, Object> parsed = objectMapper.readValue(json, MAP_TYPE);
-            return parsed == null ? Map.of() : Collections.unmodifiableMap(parsed);
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Corrupted state JSON in conversation state", e);
-        }
-    }
-
-    private List<OptionItem> readOptionList(String json) {
-        if (json == null || json.isBlank()) {
-            return List.of();
-        }
-        try {
-            List<OptionItem> parsed = objectMapper.readValue(json, OPTION_LIST_TYPE);
-            return parsed == null ? List.of() : List.copyOf(parsed);
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Corrupted options JSON in conversation state", e);
-        }
-    }
-
-    private OptionItem readOption(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-        try {
-            return objectMapper.readValue(json, OptionItem.class);
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Corrupted option JSON in conversation state", e);
         }
     }
 }
