@@ -32,8 +32,8 @@ public class AiToolDataInitializer implements CommandLineRunner {
 
     // GET with no inputs: list specialties (name -> id).
     private void seedListSpecialties() {
-        AiTool tool = api("list_specialties", "List all specialties",
-                "GET", "/api/v1/specialties?size=100", "data.content");
+        AiTool tool = api(new ApiSeed("list_specialties", "List all specialties",
+                "GET", "/api/v1/specialties?size=100", "data.content"));
         tool.setInputSchema("{\"type\":\"object\",\"properties\":{},\"required\":[]}");
         // Output = the list (after result_path). Describes the item fields so a step can pick label/value.
         tool.setOutputSchema("""
@@ -46,8 +46,8 @@ public class AiToolDataInitializer implements CommandLineRunner {
 
     // GET with query params in the url: available doctors for a specialty + date.
     private void seedFindAvailableDoctors() {
-        AiTool tool = api("find_available_doctors", "Available doctors for a specialty on a date",
-                "GET", "/api/v1/customer-portal/available-doctors?specialtyId={specialtyId}&date={date}", "data");
+        AiTool tool = api(new ApiSeed("find_available_doctors", "Available doctors for a specialty on a date",
+                "GET", "/api/v1/customer-portal/available-doctors?specialtyId={specialtyId}&date={date}", "data"));
         tool.setInputSchema("{\"type\":\"object\",\"properties\":{"
                 + "\"specialtyId\":{\"type\":\"integer\"},"
                 + "\"date\":{\"type\":\"string\",\"format\":\"date\"}},"
@@ -67,8 +67,8 @@ public class AiToolDataInitializer implements CommandLineRunner {
 
     // POST write tool: body = the input properties. confirm_required = runs only after CONFIRM.
     private void seedBookAppointment() {
-        AiTool tool = api("book_appointment", "Book an appointment (after confirmation)",
-                "POST", "/api/v1/customer-portal/appointments", "data");
+        AiTool tool = api(new ApiSeed("book_appointment", "Book an appointment (after confirmation)",
+                "POST", "/api/v1/customer-portal/appointments", "data"));
         tool.setInputSchema("{\"type\":\"object\",\"properties\":{"
                 + "\"doctorId\":{\"type\":\"integer\"},\"date\":{\"type\":\"string\",\"format\":\"date\"},"
                 + "\"startTime\":{\"type\":\"string\",\"format\":\"time\"},\"reason\":{\"type\":\"string\"}},"
@@ -90,14 +90,19 @@ public class AiToolDataInitializer implements CommandLineRunner {
         toolRepository.save(tool);
     }
 
-    private AiTool api(String name, String description, String method, String endpoint, String resultPath) {
+    // Ek API tool ka seed (naam, description, HTTP method, endpoint, result path) - param-object taaki api()
+    // ek hi argument le (>4 params se bachne ke liye).
+    private record ApiSeed(String name, String description, String method, String endpoint, String resultPath) {
+    }
+
+    private AiTool api(ApiSeed seed) {
         AiTool tool = new AiTool();
-        tool.setName(name);
-        tool.setDescription(description);
+        tool.setName(seed.name());
+        tool.setDescription(seed.description());
         tool.setType("API");
-        tool.setHttpMethod(method);
-        tool.setEndpoint(endpoint);
-        tool.setResultPath(resultPath);
+        tool.setHttpMethod(seed.method());
+        tool.setEndpoint(seed.endpoint());
+        tool.setResultPath(seed.resultPath());
         tool.setEnabled(true);
         return tool;
     }

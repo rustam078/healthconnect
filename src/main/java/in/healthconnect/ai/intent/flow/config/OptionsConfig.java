@@ -6,12 +6,11 @@ import java.util.List;
 // inline values list (har value hi id aur label).
 public record OptionsConfig(
         OptionSource source,
-        String tool,
         String step,
         String path,
         List<String> values
 ) {
-    public OptionsConfig(OptionSource source, String tool, String step, String path) {
-        this(source, tool, step, path, null);
+    public OptionsConfig(OptionSource source, String step, String path) {
+        this(source, step, path, null);
     }
 }

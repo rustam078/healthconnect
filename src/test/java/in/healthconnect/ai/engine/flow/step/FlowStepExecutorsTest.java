@@ -135,7 +135,7 @@ class FlowStepExecutorsTest {
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "find_doctors", null))
                 .display(new DisplayConfig("name", "doctorId", "Dr {name} - {qualification} ₹{consultationFee}"))
                 .saveAs("doctorId")
                 .build();
@@ -156,7 +156,7 @@ class FlowStepExecutorsTest {
         FlowStep genderStep = FlowStep.builder()
                 .id("select_gender").type(StepType.SELECT).required(true).prompt("Select gender:")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.CONSTANT, null, null, null, List.of("Male", "Female", "Other")))
+                .options(new OptionsConfig(OptionSource.CONSTANT, null, null, List.of("Male", "Female", "Other")))
                 .saveAs("gender")
                 .build();
         FlowExecutionContext ctx = emptyCtx("select_gender");
@@ -182,7 +182,7 @@ class FlowStepExecutorsTest {
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "find_doctors", null))
                 .display(new DisplayConfig("name", "doctorId"))
                 .saveAs("doctorId")
                 .emptyMessage("No doctors for that date.").onEmptyGoTo("collect_date")
@@ -217,7 +217,7 @@ class FlowStepExecutorsTest {
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Which doctor would you like?")
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "find_doctors", null))
                 .display(new DisplayConfig("name", "doctorId"))
                 .saveAs("doctorId")
                 .infoFields(List.of("qualification", "experienceYears"))
@@ -257,7 +257,7 @@ class FlowStepExecutorsTest {
         FlowStep chooseStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "list_specialties", null))
                 .display(new DisplayConfig("name", "id"))
                 .saveAs("specialtyId")
                 .build();
@@ -295,7 +295,7 @@ class FlowStepExecutorsTest {
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "slots", null))
                 .saveAs("startTime")
                 .build();
 
@@ -331,7 +331,7 @@ class FlowStepExecutorsTest {
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "slots", null))
                 .saveAs("startTime")
                 .build();
 
@@ -369,13 +369,13 @@ class FlowStepExecutorsTest {
         FlowStep selectDoctor = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_docs", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "find_docs", null))
                 .display(new DisplayConfig("name", "doctorId")).saveAs("doctorId")
                 .build();
         FlowStep selectTime = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_docs", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "find_docs", null))
                 .saveAs("startTime").childrenPath("slots")
                 .build();
 
@@ -422,7 +422,7 @@ class FlowStepExecutorsTest {
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "slots", null))
                 .saveAs("startTime")
                 .build();
         FlowExecutionContext ctx = emptyCtx("select_time");
@@ -452,7 +452,7 @@ class FlowStepExecutorsTest {
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "slots", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "slots", null))
                 .saveAs("startTime")
                 .build();
         FlowExecutionContext ctx = emptyCtx("select_time");
@@ -485,7 +485,7 @@ class FlowStepExecutorsTest {
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "list_specialties", null))
                 .recommendation(new RecommendationConfig(
                         List.of("appointmentReason"), Map.of("Neurology", List.of("headache", "sar dard"))))
                 .display(new DisplayConfig("name", "id"))
@@ -510,7 +510,7 @@ class FlowStepExecutorsTest {
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "list_specialties", null))
                 .recommendation(new RecommendationConfig(
                         List.of("appointmentReason"), Map.of("General Medicine", List.of("stomach", "pet"))))
                 .display(new DisplayConfig("name", "id"))
@@ -542,7 +542,7 @@ class FlowStepExecutorsTest {
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "list_specialties", null))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "list_specialties", null))
                 .recommendation(new RecommendationConfig(List.of("appointmentReason")))
                 .display(new DisplayConfig("name", "id"))
                 .saveAs("specialtyId")
@@ -600,7 +600,7 @@ class FlowStepExecutorsTest {
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
-                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, null, "find_doctors", "doctors"))
+                .options(new OptionsConfig(OptionSource.STEP_OUTPUT, "find_doctors", "doctors"))
                 .saveAs("startTime").filter(filter).childrenPath("slots")
                 .build();
         FlowExecutionContext timeCtx = FlowExecutionContext.builder()

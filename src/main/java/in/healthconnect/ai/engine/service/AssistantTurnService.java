@@ -200,7 +200,7 @@ public class AssistantTurnService {
     // Paused booking ke liye ek-line reminder: kya adhoora hai + kaise wapas aayein.
     private String pausedReminder(PausedFlow paused) {
         String what = "BOOK_APPOINTMENT".equalsIgnoreCase(paused.activeIntent())
-                ? "appointment booking" : "pichhla request";
+                ? "appointment booking" : "pichhli request";
         String stage = paused.confirmationPending() ? "confirm hona baaki hai" : "poora hona baaki hai";
         return "\n\n---\n⏳ Reminder: aapki **" + what + "** abhi " + stage
                 + ". Wapas jaane ke liye **continue** likhein.";

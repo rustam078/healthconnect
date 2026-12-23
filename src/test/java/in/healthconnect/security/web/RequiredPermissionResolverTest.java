@@ -116,7 +116,7 @@ class RequiredPermissionResolverTest {
 
     @Test
     void assistantOnlyNeedsALogin() {
-        assertEquals(RequiredPermissionResolver.AUTHENTICATED, required("GET", "/api/v1/assistant/ping"));
+        assertEquals(RequiredPermissionResolver.AUTHENTICATED, required("POST", "/api/v1/assistant/handle"));
     }
 
     @Test

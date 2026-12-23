@@ -50,7 +50,6 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
             {
               "intent": "BOOK_APPOINTMENT",
               "name": "Book Appointment",
-              "version": 1,
               "steps": [
                 {
                   "id": "collect_appointment_reason",

@@ -274,7 +274,7 @@ class AssistantControllerTest {
             StubCurrentUserProvider userProvider = new StubCurrentUserProvider(42);
             OffFlowRouter offFlowRouter = new OffFlowRouter(llm, mapper);
             // Agent service tab tak call nahi hota jab tak koi intent AGENT-mode na ho (ye sab FLOW hain).
-            AiAgentService agentService = new AiAgentService(null, null, null, null, null, null);
+            AiAgentService agentService = new AiAgentService(null, null, null, null, null);
             AssistantTurnService turnService = new AssistantTurnService(
                     contextBuilder, interpreter, offFlowRouter, agentService, intentRepo,
                     convStore, stateService, engine, userProvider);

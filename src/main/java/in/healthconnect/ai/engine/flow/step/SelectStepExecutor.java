@@ -166,8 +166,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
             log.info("[STEP:SELECT] step={} kept {}={} (still available)", step.id(), step.saveAs(), existing);
             return StepExecutionResult.nextStep();
         }
-        context.getCollectedSlots().remove(step.saveAs());
-        context.getCollectedSlots().remove(FlowExecutionContext.SELECTION_LABEL_PREFIX + step.saveAs());
+        context.clearSlot(step.saveAs());
         log.info("[STEP:SELECT] step={} dropped stale {}={} (no longer available)", step.id(), step.saveAs(), existing);
         return null;
     }

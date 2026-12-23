@@ -2,7 +2,6 @@ package in.healthconnect.ai.engine.service;
 
 import in.healthconnect.ai.conversation.dto.TokenUsage;
 import in.healthconnect.ai.conversation.entity.AiConversation;
-import in.healthconnect.ai.conversation.entity.AiConversationMessage;
 import in.healthconnect.ai.conversation.entity.MessageRole;
 import in.healthconnect.ai.conversation.service.ConversationStore;
 import in.healthconnect.ai.engine.dto.AgentReply;
@@ -15,7 +14,6 @@ import in.healthconnect.ai.tool.dto.ToolResult;
 import in.healthconnect.ai.tool.entity.AiTool;
 import in.healthconnect.ai.tool.executor.ToolExecutor;
 import in.healthconnect.ai.tool.repository.AiToolRepository;
-import in.healthconnect.portal.CurrentUserProvider;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,36 +26,21 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-// AI-ONLY agent (experiment): the LLM drives the whole conversation. Each turn we feed it the system
-// prompt (with the tool catalog) + recent history; it either calls a tool (plain JSON) or replies to the
-// user. We run the tool, feed the result back, and loop - up to MAX_STEPS. Every LLM call's tokens are
-// summed so we can see what one turn costs. Heavy logging shows exactly what the model decided.
+// AGENT-mode intents ka driver: LLM poora turn chalata hai. Har turn use system prompt (tool catalog ke
+// saath) + recent history dete hain; wo ya to tool call karta (plain JSON) ya user ko reply. Tool chala ke
+// result wapas feed karte aur loop - MAX_STEPS tak. Har LLM call ke tokens jude rehte (turn ki cost ke liye).
 @Service
 @RequiredArgsConstructor
 public class AiAgentService {
 
     private static final Logger log = LoggerFactory.getLogger(AiAgentService.class);
     private static final int MAX_STEPS = 5;        // tool calls allowed per user message (loop guard)
-    private static final int HISTORY_WINDOW = 10;  // recent turns given to the LLM as context
 
     private final LlmService llmService;
     private final ConversationStore store;
     private final ToolExecutor toolExecutor;
     private final AiToolRepository toolRepository;
     private final ObjectMapper objectMapper;
-    private final CurrentUserProvider currentUser;
-
-    // Standalone entry (conversation khud open/add karta). Saare enabled tools ke saath.
-    public AgentReply handle(String sessionId, String userMessage) {
-        String userRef = String.valueOf(currentUser.currentUser().getId());   // owns the conversation
-        AiConversation conv = store.openOrStart(sessionId, userRef);
-        List<ChatTurn> context = toTurns(store.recentHistory(conv.getId(), HISTORY_WINDOW));
-        if (conv.getName() == null || conv.getName().isBlank()) {
-            store.nameIfAbsent(conv.getId(), titleFor(userMessage));   // AI names a new session (once)
-        }
-        store.addUser(conv.getId(), userMessage);
-        return runTurn(conv, context, userMessage, new AgentScope(AiPrompts.BOOKING_AGENT_INSTRUCTIONS, null, null));
-    }
 
     // Agent turn chalaao jab conversation pehle se open hai aur user message add ho chuka hai (caller ne kiya).
     // history = is message se PEHLE ki turns. scope = is intent ka instruction + scoped tools.
@@ -120,19 +103,6 @@ public class AiAgentService {
     // A write tool is one that needs confirmation (e.g. book_appointment) - its success completes the chat.
     private boolean isWriteTool(String toolName) {
         return toolRepository.findByNameAndEnabledTrue(toolName).map(AiTool::isConfirmRequired).orElse(false);
-    }
-
-    // A short, meaningful title for a new chat (one small LLM call); falls back to the raw first message.
-    private String titleFor(String firstMessage) {
-        try {
-            String title = llmService.complete(AiPrompts.CHAT_TITLE, List.of(), firstMessage).reply();
-            if (title != null && !title.isBlank()) {
-                return title.strip().replaceAll("^[\"']|[\"']$", "");
-            }
-        } catch (Exception e) {
-            log.warn("[AGENT] title generation failed: {}", e.getMessage());
-        }
-        return firstMessage;
     }
 
     // Final assistant reply ko turn ke total tokens ke saath save karo aur client ko return karo.
@@ -262,16 +232,6 @@ public class AiAgentService {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private List<ChatTurn> toTurns(List<AiConversationMessage> messages) {
-        List<ChatTurn> turns = new ArrayList<>();
-        for (AiConversationMessage m : messages) {
-            if (m.getRole() == MessageRole.USER || m.getRole() == MessageRole.ASSISTANT) {
-                turns.add(new ChatTurn(m.getRole(), m.getContent()));
-            }
-        }
-        return turns;
     }
 
     private void add(int[] totals, TokenUsage usage) {

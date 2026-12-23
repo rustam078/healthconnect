@@ -7,7 +7,6 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.intent.flow.value.DataReference;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
-import in.healthconnect.ai.intent.flow.value.ValueSource;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
@@ -109,6 +108,20 @@ public class FlowExecutionContext {
     public Object displayValue(String slot) {
         Object label = collectedSlots.get(SELECTION_LABEL_PREFIX + slot);
         return label != null ? label : collectedSlots.get(slot);
+    }
+
+    // Slot aur uska __label__ dono memory se hatao (stale/badla hua selection drop karne ke liye).
+    public void clearSlot(String slot) {
+        collectedSlots.remove(slot);
+        collectedSlots.remove(SELECTION_LABEL_PREFIX + slot);
+    }
+
+    // Persistence ke liye clear-map: slot aur uska __label__ dono null (updateCollectedSlots inhe DB se hata deta).
+    public static Map<String, Object> clearSlotUpdate(String slot) {
+        Map<String, Object> clear = new LinkedHashMap<>();
+        clear.put(slot, null);
+        clear.put(SELECTION_LABEL_PREFIX + slot, null);
+        return clear;
     }
 
     public Object resolveDataReference(DataReference ref) {

@@ -251,7 +251,7 @@ public class AiConversationStateService {
         return stateMapper.toView(stateRepository.save(state));
     }
 
-    // Store the user's up-front SELECT mentions as soft hints, to be resolved when their step is reached.
+    // User ne pehle hi bole SELECT mentions ko soft hints me rakho - unka step aane par resolve honge.
     @Transactional
     public ConversationStateView recordHints(
             Integer conversationId,
@@ -274,7 +274,7 @@ public class AiConversationStateService {
         return stateMapper.toView(stateRepository.save(state));
     }
 
-    // Overwrite the stored hints with exactly this set (so a hint consumed at its step is dropped).
+    // Stored hints ko bilkul isi set se replace karo (jo hint apne step par use ho gaya wo hat jaata).
     @Transactional
     public ConversationStateView replaceHints(
             Integer conversationId,

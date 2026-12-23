@@ -106,67 +106,68 @@ public class ToolExecutor {
     }
 
     private String validateInputs(String schemaJson, Map<String, Object> inputs) {
-
         if (schemaJson == null || schemaJson.isBlank()) {
             return "tool input schema is not configured";
         }
-
         try {
             JsonNode schema = objectMapper.readTree(schemaJson);
-
             if (!"object".equals(schema.path("type").asString())) {
                 return "invalid tool input schema: root must be object";
             }
-
             JsonNode properties = schema.path("properties");
-
-            // Check unknown fields
-            for (String key : inputs.keySet()) {
-                if (key.startsWith("__")) {
-                    continue;
-                }
-
-                if (!properties.has(key)) {
-                    return "unknown input field: " + key;
-                }
+            String error = checkUnknownFields(properties, inputs);
+            if (error == null) {
+                error = checkRequired(schema, inputs);
             }
-
-            // Check required fields
-            for (JsonNode requiredNode : schema.path("required")) {
-                String key = requiredNode.asString();
-                Object value = inputs.get(key);
-
-                if (value == null || value.toString().isBlank()) {
-                    return "missing required input: " + key;
-                }
+            if (error == null) {
+                error = checkFieldTypes(properties, inputs);
             }
-
-            // Check field types and formats
-            var fields = properties.propertyNames();
-
-            for (String key : fields) {
-                Object value = inputs.get(key);
-
-                if (value == null) {
-                    continue;
-                }
-
-                JsonNode fieldSchema = properties.path(key);
-                String type = fieldSchema.path("type").asString();
-
-                String error = validateField(key, value, type, fieldSchema);
-
-                if (error != null) {
-                    return error;
-                }
-            }
-
-            return null;
-
+            return error;
         } catch (Exception e) {
             log.error("[TOOL] Input schema validation failed", e);
             return "invalid tool input schema";
         }
+    }
+
+    // Input me koi aisa field na ho jo schema me nahi (control keys "__" skip).
+    private String checkUnknownFields(JsonNode properties, Map<String, Object> inputs) {
+        for (String key : inputs.keySet()) {
+            if (key.startsWith("__")) {
+                continue;
+            }
+            if (!properties.has(key)) {
+                return "unknown input field: " + key;
+            }
+        }
+        return null;
+    }
+
+    // Schema ke saare required fields present aur non-blank hon.
+    private String checkRequired(JsonNode schema, Map<String, Object> inputs) {
+        for (JsonNode requiredNode : schema.path("required")) {
+            String key = requiredNode.asString();
+            Object value = inputs.get(key);
+            if (value == null || value.toString().isBlank()) {
+                return "missing required input: " + key;
+            }
+        }
+        return null;
+    }
+
+    // Har diye hue field ka type/format schema ke hisaab se sahi ho.
+    private String checkFieldTypes(JsonNode properties, Map<String, Object> inputs) {
+        for (String key : properties.propertyNames()) {
+            Object value = inputs.get(key);
+            if (value == null) {
+                continue;
+            }
+            JsonNode fieldSchema = properties.path(key);
+            String error = validateField(key, value, fieldSchema.path("type").asString(), fieldSchema);
+            if (error != null) {
+                return error;
+            }
+        }
+        return null;
     }
 
     private String validateField(

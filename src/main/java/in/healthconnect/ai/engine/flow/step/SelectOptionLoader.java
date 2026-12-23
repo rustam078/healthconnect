@@ -85,12 +85,12 @@ public class SelectOptionLoader {
         return step.valueType();
     }
 
-    // When the user already stated a value for a child-selected slot (e.g. a time), and each of this
-    // step's options carries that slot's choices as a child list, keep only the options that actually
-    // offer the stated value (e.g. only doctors free at 11am). Falls back to the full list when none match.
+    // User ne kisi child-selected slot ka value pehle hi bol diya (jaise time), aur is step ke har option me
+    // us slot ki choices child-list me hon -> sirf wahi options rakho jo wo value dete (jaise 11am free doctors).
+    // Koi match na ho to poori list wapas (fallback).
     private List<?> applyAvailabilityFilter(FlowExecutionContext context, List<?> list, FlowStep step) {
-        // The user named a specific option for THIS step (e.g. a doctor) — honour it rather than filtering
-        // it away by a child preference (e.g. a time). They can still change it after seeing its options.
+        // User ne IS step ka specific option naam se bola (jaise doctor) -> use honour karo, child preference
+        // (jaise time) se filter mat karo. Options dekhne ke baad wo change kar sakte hain.
         if (context.peekHint(step.saveAs()) != null) {
             return list;
         }
@@ -99,11 +99,13 @@ public class SelectOptionLoader {
             return list;
         }
         String hint = String.valueOf(context.peekHint(childStep.saveAs())).trim();
+        // match-type loop ke bahar ek baar (schema lookup + DB hit invariant hai) - N+1 se bachne ke liye.
+        ValueType childType = matchType(context, childStep);
         List<Object> matching = new ArrayList<>();
         for (Object item : list) {
             Object childRaw = FlowExecutionContext.navigatePath(item, childStep.childrenPath());
             if (childRaw instanceof List<?> childList
-                    && optionMatcher.match(hint, toOptionItems(childList, null, null), matchType(context, childStep))
+                    && optionMatcher.match(hint, toOptionItems(childList, null, null), childType)
                     .outcome() == MatchResult.Outcome.EXACT) {
                 matching.add(item);
             }
