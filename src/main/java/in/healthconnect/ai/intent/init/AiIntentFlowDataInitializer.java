@@ -35,7 +35,6 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
         }
         AiIntentFlow flow = AiIntentFlow.builder()
                 .intent(intent)
-                .version(1)
                 .active(true)
                 .flowDefinition(BOOK_APPOINTMENT_JSON)
                 .build();
@@ -163,7 +162,6 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
                     }
                   },
                   "childrenPath": "slots",
-                  "valueType": "TIME",
                   "saveAs": "startTime",
                   "required": true
                 },

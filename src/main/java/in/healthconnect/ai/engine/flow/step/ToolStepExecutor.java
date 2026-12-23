@@ -4,7 +4,7 @@ import in.healthconnect.ai.engine.flow.FlowExecutionContext;
 import in.healthconnect.ai.engine.flow.FlowStepExecutor;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
 import in.healthconnect.ai.engine.flow.ToolExecutionPort;
-import in.healthconnect.ai.intent.flow.DataReference;
+import in.healthconnect.ai.intent.flow.value.DataReference;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.StepType;
 import in.healthconnect.ai.tool.dto.ToolResult;

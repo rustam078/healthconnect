@@ -7,7 +7,7 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.IntentInfo;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.SlotDefinition;
 import in.healthconnect.ai.engine.interpreter.OffFlowRouter.OffFlowDecision;
 import in.healthconnect.ai.engine.service.LlmService;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -69,6 +69,26 @@ class OffFlowRouterTest {
         assertThat(decision.mentions())
                 .containsEntry("specialtyId", "cardiology")
                 .containsEntry("doctorId", "Rustam");
+    }
+
+    @Test
+    void parsesIntentEvenWhenWrappedInCodeFence() {
+        OffFlowDecision decision = routerReturning(
+                "```json\n{\"intent\":\"BOOK_APPOINTMENT\",\"extractedSlots\":{},\"mentions\":{}}\n```")
+                .route(context(), List.of(), "book me in");
+        assertThat(decision.isChat()).isFalse();
+        assertThat(decision.intent()).isEqualTo("BOOK_APPOINTMENT");
+    }
+
+    @Test
+    void truncatedJsonSalvagesReplyWithoutLeakingRawBraces() {
+        // Token-cap pe JSON beech "reply" string me kat gaya (closing quote/brace gayab).
+        OffFlowDecision decision = routerReturning(
+                "{\"intent\":null,\"reply\":\"Paracetamol 500mg subah-raat khane ke baad. Baaki doctor ki salah")
+                .route(context(), List.of(), "medicine kya hai");
+        assertThat(decision.isChat()).isTrue();
+        assertThat(decision.reply()).startsWith("Paracetamol 500mg");
+        assertThat(decision.reply()).doesNotContain("\"intent\"").doesNotContain("{");
     }
 
     @Test

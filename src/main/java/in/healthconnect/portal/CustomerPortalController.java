@@ -2,6 +2,7 @@ package in.healthconnect.portal;
 
 import in.healthconnect.dto.response.AppointmentResponse;
 import in.healthconnect.dto.response.ConsultationResponse;
+import in.healthconnect.entity.enums.AppointmentStatus;
 import in.healthconnect.dto.response.SpecialtyResponse;
 import in.healthconnect.report.ReportController;
 import in.healthconnect.report.ReportResponse;
@@ -41,10 +42,24 @@ public class CustomerPortalController {
         return ResponseEntity.ok(ApiResponse.success(service.book(request), "Appointment booked"));
     }
 
+    // status optional: SCHEDULED / COMPLETED / CANCELLED / NO_SHOW. Blank/galat -> saare appointments.
     @GetMapping("/appointments")
     public ResponseEntity<ApiResponse<Page<AppointmentResponse>>> myAppointments(
+            @RequestParam(required = false) String status,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(service.myAppointments(pageable)));
+        return ResponseEntity.ok(ApiResponse.success(service.myAppointments(parseStatus(status), pageable)));
+    }
+
+    // Agent galat/khaali status bheje to crash na ho -> null (no filter).
+    private AppointmentStatus parseStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        try {
+            return AppointmentStatus.valueOf(status.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     @DeleteMapping("/appointments/{id}")

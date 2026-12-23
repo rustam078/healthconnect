@@ -2,7 +2,7 @@ package in.healthconnect.ai.engine.interpreter;
 
 import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.intent.flow.StepType;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import lombok.Builder;
 
 import java.util.Collections;

@@ -4,7 +4,7 @@ import in.healthconnect.ai.engine.flow.FlowExecutionContext;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
 import in.healthconnect.ai.engine.flow.StepExecutionResult.Status;
 import in.healthconnect.ai.engine.flow.ToolExecutionPort;
-import in.healthconnect.ai.intent.flow.DisplayConfig;
+import in.healthconnect.ai.intent.flow.config.DisplayConfig;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.StepType;
@@ -56,7 +56,7 @@ class ListStepExecutorTest {
     private FlowExecutionContext ctxFor(String rawMessage) {
         return FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("MY_APPOINTMENTS")
-                .flowDefinition(new FlowDefinition("MY_APPOINTMENTS", "My Appointments", 1, List.of()))
+                .flowDefinition(new FlowDefinition("MY_APPOINTMENTS", "My Appointments", List.of()))
                 .currentStepId("list_appointments")
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage(rawMessage)

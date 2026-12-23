@@ -1,4 +1,4 @@
-package in.healthconnect.ai.intent.flow;
+package in.healthconnect.ai.intent.flow.config;
 
 import java.util.List;
 import java.util.Map;

@@ -60,8 +60,8 @@ public class AiToolDataInitializer implements CommandLineRunner {
                   "qualification":{"type":"string"},
                   "experienceYears":{"type":"integer"},
                   "consultationFee":{"type":"number"},
-                  "slots":{"type":"array","items":{"type":"string"}},
-                  "occupiedSlots":{"type":"array","items":{"type":"string"}}}}}""");
+                  "slots":{"type":"array","items":{"type":"string","format":"time"}},
+                  "occupiedSlots":{"type":"array","items":{"type":"string","format":"time"}}}}}""");
         toolRepository.save(tool);
     }
 
@@ -71,7 +71,7 @@ public class AiToolDataInitializer implements CommandLineRunner {
                 "POST", "/api/v1/customer-portal/appointments", "data");
         tool.setInputSchema("{\"type\":\"object\",\"properties\":{"
                 + "\"doctorId\":{\"type\":\"integer\"},\"date\":{\"type\":\"string\",\"format\":\"date\"},"
-                + "\"startTime\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},"
+                + "\"startTime\":{\"type\":\"string\",\"format\":\"time\"},\"reason\":{\"type\":\"string\"}},"
                 + "\"required\":[\"doctorId\",\"date\",\"startTime\",\"reason\"]}");
         // Output = the created appointment (after result_path). createdAt/updatedAt omitted (not useful here).
         tool.setOutputSchema("""
@@ -82,8 +82,8 @@ public class AiToolDataInitializer implements CommandLineRunner {
                   "doctorName":{"type":"string"},
                   "patientName":{"type":"string"},
                   "appointmentDate":{"type":"string","format":"date"},
-                  "startTime":{"type":"string"},
-                  "endTime":{"type":"string"},
+                  "startTime":{"type":"string","format":"time"},
+                  "endTime":{"type":"string","format":"time"},
                   "durationMinutes":{"type":"integer"},
                   "status":{"type":"string"}}}""");
         tool.setConfirmRequired(true);

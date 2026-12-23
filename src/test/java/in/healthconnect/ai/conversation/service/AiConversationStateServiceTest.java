@@ -8,6 +8,7 @@ import in.healthconnect.ai.conversation.repository.AiConversationRepository;
 import in.healthconnect.ai.conversation.repository.AiConversationStateRepository;
 import in.healthconnect.ai.conversation.service.AiConversationStateService.ResumedConversationState;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
+import in.healthconnect.ai.intent.entity.AgentMode;
 import in.healthconnect.ai.intent.entity.AiIntent;
 import in.healthconnect.ai.intent.entity.AiIntentFlow;
 import in.healthconnect.ai.intent.flow.FlowDefinitionValidator;
@@ -120,19 +121,11 @@ class AiConversationStateServiceTest {
                     new Class<?>[]{AiIntentFlowRepository.class},
                     (proxy, method, args) -> switch (method.getName()) {
                         case "findById" -> Optional.ofNullable(flowsById.get((Integer) args[0]));
-                        case "findFirstByIntent_IdAndActiveTrueOrderByVersionDesc" -> {
+                        case "findFirstByIntent_IdAndActiveTrueOrderByIdDesc" -> {
                             Integer intentId = (Integer) args[0];
                             yield flowsById.values().stream()
                                     .filter(f -> Boolean.TRUE.equals(f.getActive()))
                                     .filter(f -> f.getIntent() != null && intentId.equals(f.getIntent().getId()))
-                                    .max(Comparator.comparing(AiIntentFlow::getVersion));
-                        }
-                        case "findFirstByIntent_NameAndVersionOrderByIdDesc" -> {
-                            String intentName = (String) args[0];
-                            Integer version = (Integer) args[1];
-                            yield flowsById.values().stream()
-                                    .filter(f -> f.getIntent() != null && intentName.equalsIgnoreCase(f.getIntent().getName()))
-                                    .filter(f -> version.equals(f.getVersion()))
                                     .max(Comparator.comparing(AiIntentFlow::getId));
                         }
                         default -> throw new UnsupportedOperationException(method.getName());
@@ -169,10 +162,9 @@ class AiConversationStateServiceTest {
             return intent;
         }
 
-        AiIntentFlow addFlow(int id, AiIntent intent, int version, boolean active, String json) {
+        AiIntentFlow addFlow(int id, AiIntent intent, boolean active, String json) {
             AiIntentFlow flow = AiIntentFlow.builder()
                     .intent(intent)
-                    .version(version)
                     .active(active)
                     .flowDefinition(json)
                     .build();
@@ -187,7 +179,7 @@ class AiConversationStateServiceTest {
         InMemoryHarness h = new InMemoryHarness();
         h.addConversation(1, "sess-1", "user-42");
         AiIntent book = h.addIntent(10, "BOOK_APPOINTMENT", true);
-        h.addFlow(101, book, 1, true, BOOK_V1_JSON);
+        h.addFlow(101, book, true, BOOK_V1_JSON);
 
         assertThat(h.service.findState(1, "user-42")).isEmpty();
 
@@ -198,7 +190,6 @@ class AiConversationStateServiceTest {
 
         assertThat(started.activeIntent()).isEqualTo("BOOK_APPOINTMENT");
         assertThat(started.flowId()).isEqualTo(101);
-        assertThat(started.flowVersion()).isEqualTo(1);
         assertThat(started.currentStepId()).isEqualTo("collect_reason");
         assertThat(started.status()).isEqualTo(FlowExecutionStatus.ACTIVE);
 
@@ -226,25 +217,25 @@ class AiConversationStateServiceTest {
         assertThat(view.pendingSuggestion()).isEqualTo(new OptionItem("3", "Neurology"));
         assertThat(view.confirmationPending()).isTrue();
         assertThat(view.pendingConfirmation().get("appointmentId")).isInstanceOf(Integer.class).isEqualTo(99);
-        assertThat(resumed.pinnedFlow().version()).isEqualTo(1);
+        assertThat(resumed.pinnedFlow().steps()).extracting(s -> s.id()).contains("collect_reason");
     }
 
     @Test
-    void preservesPinnedFlowVersionWhenNewerVersionIsPublishedAndFailsIfPinnedUnavailable() {
+    void preservesPinnedFlowWhenNewerFlowIsPublishedAndFailsIfPinnedUnavailable() {
         InMemoryHarness h = new InMemoryHarness();
         h.addConversation(1, "sess-1", "user-42");
         AiIntent book = h.addIntent(10, "BOOK_APPOINTMENT", true);
-        AiIntentFlow v1 = h.addFlow(101, book, 1, true, BOOK_V1_JSON);
+        AiIntentFlow v1 = h.addFlow(101, book, true, BOOK_V1_JSON);
 
         h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of());
 
-        // Admin deactivates v1 and publishes v2
+        // Admin deactivates the pinned flow and publishes a newer one
         v1.setActive(false);
-        h.addFlow(102, book, 2, true, BOOK_V2_JSON);
+        h.addFlow(102, book, true, BOOK_V2_JSON);
 
+        // Conversation keeps its pinned flow (by id = 101), not the newer active one.
         ResumedConversationState resumed = h.service.resume(1, "user-42").orElseThrow();
-        assertThat(resumed.state().flowVersion()).isEqualTo(1);
-        assertThat(resumed.pinnedFlow().version()).isEqualTo(1);
+        assertThat(resumed.state().flowId()).isEqualTo(101);
         assertThat(resumed.pinnedFlow().steps()).extracting(s -> s.id()).contains("select_specialty");
 
         // Remove historical v1 entirely -> must fail with controlled 409, never fall back to v2
@@ -260,8 +251,8 @@ class AiConversationStateServiceTest {
         h.addConversation(1, "sess-1", "user-42");
         AiIntent book = h.addIntent(10, "BOOK_APPOINTMENT", true);
         AiIntent cancel = h.addIntent(11, "CANCEL_APPOINTMENT", true);
-        h.addFlow(101, book, 1, true, BOOK_V1_JSON);
-        h.addFlow(102, cancel, 1, true, CANCEL_V1_JSON);
+        h.addFlow(101, book, true, BOOK_V1_JSON);
+        h.addFlow(102, cancel, true, CANCEL_V1_JSON);
 
         h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of("appointmentReason", "fever"));
 
@@ -285,8 +276,8 @@ class AiConversationStateServiceTest {
         h.addConversation(1, "sess-1", "user-42");
         AiIntent book = h.addIntent(10, "BOOK_APPOINTMENT", true);
         AiIntent cancel = h.addIntent(11, "CANCEL_APPOINTMENT", true);
-        h.addFlow(101, book, 1, true, BOOK_V1_JSON);
-        h.addFlow(102, cancel, 1, true, CANCEL_V1_JSON);
+        h.addFlow(101, book, true, BOOK_V1_JSON);
+        h.addFlow(102, cancel, true, CANCEL_V1_JSON);
 
         h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of("appointmentReason", "pain"));
         h.service.recordHints(1, "user-42", Map.of("specialtyId", "cardiology", "startTime", "11am"));
@@ -307,12 +298,12 @@ class AiConversationStateServiceTest {
         h.addConversation(1, "sess-1", "user-42");
         h.addIntent(10, "BOOK_APPOINTMENT", true);
         h.addIntent(12, "GENERAL", true);
-        h.addFlow(101, h.intentsByName.get("BOOK_APPOINTMENT"), 1, true, BOOK_V1_JSON);
+        h.addFlow(101, h.intentsByName.get("BOOK_APPOINTMENT"), true, BOOK_V1_JSON);
 
         ConversationStateView general = h.service.startIntent(1, "user-42", "GENERAL", Map.of());
         assertThat(general.status()).isEqualTo(FlowExecutionStatus.IDLE);
         assertThat(general.activeIntent()).isNull();
-        assertThat(general.flowVersion()).isNull();
+        assertThat(general.flowId()).isNull();
 
         h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of("appointmentReason", "cough"));
         ConversationStateView cancelled = h.service.cancelFlow(1, "user-42");
@@ -334,5 +325,47 @@ class AiConversationStateServiceTest {
         assertThatThrownBy(() -> h.service.findState(1, "other-user"))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
+    void pausesBookingForAgentThenResumesItOnExit() {
+        InMemoryHarness h = new InMemoryHarness();
+        h.addConversation(1, "sess-1", "user-42");
+        AiIntent book = h.addIntent(10, "BOOK_APPOINTMENT", true);
+        h.addFlow(101, book, true, BOOK_V1_JSON);
+        AiIntent myAppts = h.addIntent(11, "MY_APPOINTMENTS", true);
+        myAppts.setMode(AgentMode.AGENT);
+
+        // Booking beech me - ek slot collected, select step pe.
+        h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of("appointmentReason", "fever"));
+        h.service.updateStepState(1, "user-42", "select_specialty",
+                List.of(new OptionItem("5", "Cardiology", Map.of())), null, null, false, Map.of());
+
+        // Switch to MY_APPOINTMENTS (AGENT) -> booking pause ho jaaye.
+        ConversationStateView paused = h.service.pauseForAgent(1, "user-42", "MY_APPOINTMENTS");
+        assertThat(paused.activeIntent()).isEqualTo("MY_APPOINTMENTS");
+        assertThat(paused.status()).isEqualTo(FlowExecutionStatus.ACTIVE);
+        assertThat(paused.currentStepId()).isNull();   // agent ke paas koi flow step nahi
+
+        // Agent-active state resume karo -> AGENT intent ka koi pinned flow load nahi hona chahiye (crash guard).
+        ResumedConversationState agentResume = h.service.resume(1, "user-42").orElseThrow();
+        assertThat(agentResume.pinnedFlow()).isNull();
+
+        // Reminder ke liye paused booking ka snapshot peek ho jaaye.
+        assertThat(h.service.peekPausedFlow(1, "user-42")).isPresent()
+                .get().satisfies(p -> assertThat(p.activeIntent()).isEqualTo("BOOK_APPOINTMENT"));
+
+        // "bas" -> booking wapas restore.
+        ConversationStateView resumed = h.service.resumePausedFlow(1, "user-42");
+        assertThat(resumed).isNotNull();
+        assertThat(resumed.activeIntent()).isEqualTo("BOOK_APPOINTMENT");
+        assertThat(resumed.currentStepId()).isEqualTo("select_specialty");
+        assertThat(resumed.collectedSlots()).containsEntry("appointmentReason", "fever");
+        assertThat(resumed.availableOptions()).hasSize(1);
+        assertThat(resumed.status()).isEqualTo(FlowExecutionStatus.ACTIVE);
+
+        // Dobara resume -> ab koi paused flow nahi.
+        assertThat(h.service.resumePausedFlow(1, "user-42")).isNull();
+        assertThat(h.service.peekPausedFlow(1, "user-42")).isEmpty();
     }
 }

@@ -9,7 +9,7 @@ import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.entity.AiIntent;
 import in.healthconnect.ai.intent.entity.AiIntentFlow;
 import in.healthconnect.ai.intent.flow.FlowDefinitionValidator;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import in.healthconnect.ai.intent.repository.AiIntentFlowRepository;
 import in.healthconnect.ai.intent.repository.AiIntentRepository;
 import org.junit.jupiter.api.Test;
@@ -80,7 +80,7 @@ class MessageInterpreterTest {
                 AiIntentFlowRepository.class.getClassLoader(),
                 new Class<?>[]{AiIntentFlowRepository.class},
                 (proxy, method, args) -> {
-                    if ("findByIntent_IdInAndActiveTrueOrderByVersionDesc".equals(method.getName())) {
+                    if ("findByIntent_IdInAndActiveTrueOrderByIdDesc".equals(method.getName())) {
                         @SuppressWarnings("unchecked")
                         Collection<Integer> ids = (Collection<Integer>) args[0];
                         return activeFlowsOnly.stream()
@@ -135,7 +135,7 @@ class MessageInterpreterTest {
                 }
                 """;
         AiIntentFlow activeFlow = AiIntentFlow.builder()
-                .intent(book).version(1).active(true).flowDefinition(flowJson).build();
+                .intent(book).active(true).flowDefinition(flowJson).build();
 
         InterpreterContext initialCtx = initialContextFromRepositories(List.of(book, general), List.of(activeFlow));
 

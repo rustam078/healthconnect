@@ -12,7 +12,9 @@ public record AgentReply(
         Integer completionTokens,
         Integer totalTokens,
         InterpreterDebugView interpreterDebug,
-        FlowExecutionView flowExecution
+        FlowExecutionView flowExecution,
+        // Agent ne decide kiya ye kaam uska nahi -> is intent pe switch karo (warna null).
+        String handoffIntent
 ) {
     public AgentReply withInterpreterDebug(InterpreterDebugView debug) {
         return toBuilder().interpreterDebug(debug).build();

@@ -156,7 +156,7 @@ public class InterpreterContextBuilder {
 
         Map<Integer, AiIntentFlow> latestFlowByIntentId = new LinkedHashMap<>();
         if (!intentIds.isEmpty()) {
-            for (AiIntentFlow flow : flowRepository.findByIntent_IdInAndActiveTrueOrderByVersionDesc(intentIds)) {
+            for (AiIntentFlow flow : flowRepository.findByIntent_IdInAndActiveTrueOrderByIdDesc(intentIds)) {
                 if (flow.getIntent() != null && flow.getIntent().getId() != null) {
                     latestFlowByIntentId.putIfAbsent(flow.getIntent().getId(), flow);
                 }

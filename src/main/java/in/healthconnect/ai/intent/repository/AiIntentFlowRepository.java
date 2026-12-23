@@ -7,14 +7,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-// CRUD for the new (typed, versioned) intent flows. The active version per intent is what the engine runs.
+// CRUD for the typed intent flows. The active flow per intent (newest by id) is what the engine runs;
+// a conversation pins its exact flow by id, so flows no longer need a version.
 public interface AiIntentFlowRepository extends JpaRepository<AiIntentFlow, Integer> {
 
-    List<AiIntentFlow> findByIntent_IdOrderByVersionDesc(Integer intentId);
+    List<AiIntentFlow> findByIntent_IdOrderByIdDesc(Integer intentId);
 
-    Optional<AiIntentFlow> findFirstByIntent_IdAndActiveTrueOrderByVersionDesc(Integer intentId);
+    Optional<AiIntentFlow> findFirstByIntent_IdAndActiveTrueOrderByIdDesc(Integer intentId);
 
-    List<AiIntentFlow> findByIntent_IdInAndActiveTrueOrderByVersionDesc(Collection<Integer> intentIds);
-
-    Optional<AiIntentFlow> findFirstByIntent_NameAndVersionOrderByIdDesc(String intentName, Integer version);
+    List<AiIntentFlow> findByIntent_IdInAndActiveTrueOrderByIdDesc(Collection<Integer> intentIds);
 }

@@ -6,6 +6,7 @@ import in.healthconnect.ai.conversation.entity.AiConversationMessage;
 import in.healthconnect.ai.conversation.entity.MessageRole;
 import in.healthconnect.ai.conversation.service.ConversationStore;
 import in.healthconnect.ai.engine.dto.AgentReply;
+import in.healthconnect.ai.engine.dto.AgentScope;
 import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
@@ -45,6 +46,7 @@ public class AiAgentService {
     private final ObjectMapper objectMapper;
     private final CurrentUserProvider currentUser;
 
+    // Standalone entry (conversation khud open/add karta). Saare enabled tools ke saath.
     public AgentReply handle(String sessionId, String userMessage) {
         String userRef = String.valueOf(currentUser.currentUser().getId());   // owns the conversation
         AiConversation conv = store.openOrStart(sessionId, userRef);
@@ -53,16 +55,32 @@ public class AiAgentService {
             store.nameIfAbsent(conv.getId(), titleFor(userMessage));   // AI names a new session (once)
         }
         store.addUser(conv.getId(), userMessage);
-        log.info("[AGENT] conv={} USER: {}", conv.getSessionId(), userMessage);
+        return runTurn(conv, context, userMessage, new AgentScope(AiPrompts.BOOKING_AGENT_INSTRUCTIONS, null, null));
+    }
 
-        String system = buildSystemPrompt();
+    // Agent turn chalaao jab conversation pehle se open hai aur user message add ho chuka hai (caller ne kiya).
+    // history = is message se PEHLE ki turns. scope = is intent ka instruction + scoped tools.
+    public AgentReply runTurn(AiConversation conv, List<ChatTurn> history, String userMessage, AgentScope scope) {
+        log.info("[AGENT] conv={} USER: {} tools={}", conv.getSessionId(), userMessage, scope.allowedTools());
+        String system = buildSystemPrompt(scope);
         int[] totals = {0, 0, 0};   // prompt, completion, total - summed across every LLM call this turn
         String input = userMessage;
+        List<ChatTurn> context = new ArrayList<>(history);
 
         for (int step = 0; step < MAX_STEPS; step++) {
             LlmResponse llm = llmService.complete(system, context, input);
             add(totals, llm.usage());
             log.info("[AGENT] conv={} step={} tokens(p/c/t)={}/{}/{} LLM: {}", conv.getSessionId(), step, totals[0], totals[1], totals[2], llm.reply());
+
+            // Agent ne dusre intent pe handoff maanga -> koi visible reply save nahi, caller us flow pe le jaata.
+            String handoff = parseHandoff(llm.reply());
+            if (handoff != null) {
+                log.info("[AGENT] conv={} HANDOFF -> {}", conv.getSessionId(), handoff);
+                return AgentReply.builder()
+                        .sessionId(conv.getSessionId()).handoffIntent(handoff)
+                        .promptTokens(totals[0]).completionTokens(totals[1]).totalTokens(totals[2])
+                        .build();
+            }
 
             ToolCall call = parseToolCall(llm.reply());
             if (call == null) {
@@ -119,10 +137,46 @@ public class AiAgentService {
                 .build();
     }
 
-    private String buildSystemPrompt() {
+    // Scope ke tools se catalog banao (null/empty = saare enabled) aur intent-specific instructions inject karo.
+    private String buildSystemPrompt(AgentScope scope) {
+        List<String> allowedTools = scope.allowedTools();
+        List<AiTool> tools = toolRepository.findByEnabledTrue();
+        if (allowedTools != null && !allowedTools.isEmpty()) {
+            tools = tools.stream().filter(t -> allowedTools.contains(t.getName())).toList();
+        }
+        String instructions = (scope.instructions() == null || scope.instructions().isBlank())
+                ? AiPrompts.BOOKING_AGENT_INSTRUCTIONS : scope.instructions();
+        String handoffIntents = (scope.handoffIntents() == null || scope.handoffIntents().isBlank())
+                ? "(none - never hand off; handle everything yourself or say it's out of scope)"
+                : scope.handoffIntents();
         return AiPrompts.AGENT_SYSTEM
                 .replace("{today}", java.time.LocalDate.now().toString())
-                .replace("{tools}", toolCatalog(toolRepository.findByEnabledTrue()));
+                .replace("{instructions}", instructions)
+                .replace("{handoffIntents}", handoffIntents)
+                .replace("{tools}", toolCatalog(tools));
+    }
+
+    // Reply {"handoff":"INTENT"} ho to us intent ka naam lauta do; warna null.
+    private String parseHandoff(String reply) {
+        if (reply == null) {
+            return null;
+        }
+        String json = stripFences(reply).trim();
+        if (!json.startsWith("{") || !json.contains("handoff")) {
+            return null;
+        }
+        int lastBrace = json.lastIndexOf('}');
+        if (lastBrace > 0) {
+            json = json.substring(0, lastBrace + 1);
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            JsonNode handoff = node.get("handoff");
+            return (handoff != null && handoff.isString() && !handoff.asString().isBlank())
+                    ? handoff.asString().trim() : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // One line per tool: name, description, and its input fields (* = required) - from the tool's schema.
@@ -237,6 +291,11 @@ public class AiAgentService {
         String json = stripFences(reply).trim();
         if (!json.startsWith("{")) {
             return null;
+        }
+        // Trailing fence/prose (```) ko aakhri '}' tak kaat do, taaki valid tool-call JSON parse ho jaaye.
+        int lastBrace = json.lastIndexOf('}');
+        if (lastBrace > 0) {
+            json = json.substring(0, lastBrace + 1);
         }
         try {
             JsonNode node = objectMapper.readTree(json);

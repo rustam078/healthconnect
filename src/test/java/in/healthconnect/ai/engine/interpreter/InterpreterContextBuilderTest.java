@@ -13,7 +13,7 @@ import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowDefinitionValidator;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.StepType;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import in.healthconnect.ai.intent.repository.AiIntentFlowRepository;
 import in.healthconnect.ai.intent.repository.AiIntentRepository;
 import in.healthconnect.ai.conversation.entity.MessageRole;
@@ -51,7 +51,7 @@ class InterpreterContextBuilderTest {
                 AiIntentFlowRepository.class.getClassLoader(),
                 new Class<?>[]{AiIntentFlowRepository.class},
                 (proxy, method, args) -> {
-                    if ("findByIntent_IdInAndActiveTrueOrderByVersionDesc".equals(method.getName())) {
+                    if ("findByIntent_IdInAndActiveTrueOrderByIdDesc".equals(method.getName())) {
                         @SuppressWarnings("unchecked")
                         Collection<Integer> ids = (Collection<Integer>) args[0];
                         return activeFlows.stream()
@@ -102,13 +102,13 @@ class InterpreterContextBuilderTest {
                 """;
 
         AiIntentFlow bookFlow = AiIntentFlow.builder()
-                .intent(bookIntent).version(1).active(true).flowDefinition(bookFlowJson).build();
+                .intent(bookIntent).active(true).flowDefinition(bookFlowJson).build();
         AiIntentFlow brokenFlow = AiIntentFlow.builder()
-                .intent(brokenJsonIntent).version(1).active(true).flowDefinition("{not valid json").build();
+                .intent(brokenJsonIntent).active(true).flowDefinition("{not valid json").build();
         AiIntentFlow invalidFlow = AiIntentFlow.builder()
-                .intent(invalidSchemaIntent).version(1).active(true).flowDefinition(duplicateStepJson).build();
+                .intent(invalidSchemaIntent).active(true).flowDefinition(duplicateStepJson).build();
         AiIntentFlow disabledFlow = AiIntentFlow.builder()
-                .intent(disabledIntent).version(1).active(true).flowDefinition(bookFlowJson).build();
+                .intent(disabledIntent).active(true).flowDefinition(bookFlowJson).build();
 
         InterpreterContextBuilder builder = new InterpreterContextBuilder(
                 stubIntentRepo(List.of(
@@ -147,7 +147,7 @@ class InterpreterContextBuilderTest {
                 }
                 """;
         AiIntentFlow bookFlow = AiIntentFlow.builder()
-                .intent(bookIntent).version(1).active(true).flowDefinition(bookFlowJson).build();
+                .intent(bookIntent).active(true).flowDefinition(bookFlowJson).build();
 
         FlowStep step1 = FlowStep.builder()
                 .id("collect_reason").type(StepType.COLLECT).slot("appointmentReason")
@@ -156,14 +156,13 @@ class InterpreterContextBuilderTest {
         FlowStep step2 = FlowStep.builder()
                 .id("select_specialty").type(StepType.SELECT).saveAs("specialtyId")
                 .build();
-        FlowDefinition pinnedFlow = new FlowDefinition("BOOK_APPOINTMENT", "Book Appointment", 1, List.of(step1, step2));
+        FlowDefinition pinnedFlow = new FlowDefinition("BOOK_APPOINTMENT", "Book Appointment", List.of(step1, step2));
 
         ConversationStateView stateView = new ConversationStateView(
                 10,
                 1,
                 "BOOK_APPOINTMENT",
                 101,
-                1,
                 "select_specialty",
                 Map.of("appointmentReason", "headache", "doctorId", 12),
                 List.of(new OptionItem("3", "Neurology")),

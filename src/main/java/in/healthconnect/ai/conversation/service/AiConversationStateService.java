@@ -7,6 +7,7 @@ import in.healthconnect.ai.conversation.entity.FlowExecutionStatus;
 import in.healthconnect.ai.conversation.repository.AiConversationRepository;
 import in.healthconnect.ai.conversation.repository.AiConversationStateRepository;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
+import in.healthconnect.ai.intent.entity.AgentMode;
 import in.healthconnect.ai.intent.entity.AiIntent;
 import in.healthconnect.ai.intent.entity.AiIntentFlow;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
@@ -55,6 +56,14 @@ public class AiConversationStateService {
     public record ResumedConversationState(ConversationStateView state, FlowDefinition pinnedFlow) {
     }
 
+    // Rukey hue flow ka snapshot - agent chalne tak side me rakha jaata, "bas" pe wapas restore hota.
+    public record PausedFlow(
+            String activeIntent, Integer flowId, String currentStepId,
+            String collectedSlotsJson, String hintsJson, String stepOutputsJson,
+            String availableOptionsJson, String selectedOptionJson, String pendingSuggestionJson,
+            boolean confirmationPending, String pendingConfirmationJson) {
+    }
+
     @Transactional(readOnly = true)
     public Optional<ConversationStateView> findState(Integer conversationId, String userRef) {
         requireOwnedConversation(conversationId, userRef);
@@ -70,42 +79,32 @@ public class AiConversationStateService {
         }
         ConversationStateView view = toView(existing.get());
         FlowDefinition pinnedFlow = null;
+        // Sirf FLOW-mode intent ka pinned flow load hota; AGENT-mode active intent ka koi flow nahi.
         if (view.status() == FlowExecutionStatus.ACTIVE
                 && view.activeIntent() != null
-                && !CATCH_ALL_INTENT.equalsIgnoreCase(view.activeIntent())) {
+                && !CATCH_ALL_INTENT.equalsIgnoreCase(view.activeIntent())
+                && isFlowModeIntent(view.activeIntent())) {
             pinnedFlow = loadPinnedFlowDefinition(view);
         }
         return Optional.of(new ResumedConversationState(view, pinnedFlow));
     }
 
+    // Conversation apna exact flow sirf flowId se pin karti hai (flowId = PK, unique). Admin beech me naya
+    // flow activate kare to bhi in-flight conversation wahi pinned flow chalati rehti - version ki zarurat nahi.
     @Transactional(readOnly = true)
     public FlowDefinition loadPinnedFlowDefinition(ConversationStateView state) {
         if (state == null || state.activeIntent() == null || CATCH_ALL_INTENT.equalsIgnoreCase(state.activeIntent())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation has no active guided flow");
         }
-        if (state.flowVersion() == null) {
+        if (state.flowId() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Missing pinned flow version for intent: " + state.activeIntent());
+                    "Missing pinned flow for intent: " + state.activeIntent());
         }
-
-        AiIntentFlow pinned = null;
-        if (state.flowId() != null) {
-            AiIntentFlow byId = flowRepository.findById(state.flowId()).orElse(null);
-            if (byId != null
-                    && byId.getIntent() != null
-                    && state.activeIntent().equalsIgnoreCase(byId.getIntent().getName())
-                    && Objects.equals(byId.getVersion(), state.flowVersion())) {
-                pinned = byId;
-            }
-        }
-        if (pinned == null) {
-            pinned = flowRepository
-                    .findFirstByIntent_NameAndVersionOrderByIdDesc(state.activeIntent(), state.flowVersion())
-                    .orElse(null);
-        }
-        if (pinned == null || !Objects.equals(pinned.getVersion(), state.flowVersion())) {
+        AiIntentFlow pinned = flowRepository.findById(state.flowId()).orElse(null);
+        if (pinned == null || pinned.getIntent() == null
+                || !state.activeIntent().equalsIgnoreCase(pinned.getIntent().getName())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Pinned flow version " + state.flowVersion() + " for intent '" + state.activeIntent() + "' is unavailable");
+                    "Pinned flow " + state.flowId() + " for intent '" + state.activeIntent() + "' is unavailable");
         }
         return flowValidator.validate(pinned.getFlowDefinition());
     }
@@ -127,6 +126,97 @@ public class AiConversationStateService {
         }
 
         return initializeIntentState(state, intentName, initialSlots);
+    }
+
+    // Chalu FLOW ko snapshot me rakh ke AGENT intent "active" karo (booking rukta, agent chalta).
+    // "bas" pe resumePausedFlow isi snapshot se flow wapas chalu kar deta.
+    @Transactional
+    public ConversationStateView pauseForAgent(Integer conversationId, String userRef, String agentIntentName) {
+        requireOwnedConversation(conversationId, userRef);
+        if (agentIntentName == null || agentIntentName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Intent name is required");
+        }
+        AiConversationState state = requireState(conversationId);
+        PausedFlow snapshot = new PausedFlow(
+                state.getActiveIntent(), state.getFlowId(), state.getCurrentStepId(),
+                state.getCollectedSlotsJson(), state.getHintsJson(), state.getStepOutputsJson(),
+                state.getAvailableOptionsJson(), state.getSelectedOptionJson(), state.getPendingSuggestionJson(),
+                state.isConfirmationPending(), state.getPendingConfirmationJson());
+        clearFlowMetadata(state);                 // pausedFlowJson ko haath nahi lagata
+        state.setPausedFlowJson(writeJson(snapshot));
+        state.setActiveIntent(agentIntentName.trim());
+        state.setStatus(FlowExecutionStatus.ACTIVE);
+        log.info("[STATE] pauseForAgent convId={} pausedIntent={} agent={}",
+                conversationId, snapshot.activeIntent(), agentIntentName);
+        return toView(stateRepository.save(state));
+    }
+
+    // Agent khatam -> rukey hue flow ko wapas chalu karo. Koi paused flow na ho to null (normal exit).
+    @Transactional
+    public ConversationStateView resumePausedFlow(Integer conversationId, String userRef) {
+        requireOwnedConversation(conversationId, userRef);
+        AiConversationState state = requireState(conversationId);
+        if (state.getPausedFlowJson() == null || state.getPausedFlowJson().isBlank()) {
+            return null;
+        }
+        PausedFlow p = readPausedFlow(state.getPausedFlowJson());
+        state.setActiveIntent(p.activeIntent());
+        state.setFlowId(p.flowId());
+        state.setCurrentStepId(p.currentStepId());
+        state.setCollectedSlotsJson(p.collectedSlotsJson());
+        state.setHintsJson(p.hintsJson());
+        state.setStepOutputsJson(p.stepOutputsJson());
+        state.setAvailableOptionsJson(p.availableOptionsJson());
+        state.setSelectedOptionJson(p.selectedOptionJson());
+        state.setPendingSuggestionJson(p.pendingSuggestionJson());
+        state.setConfirmationPending(p.confirmationPending());
+        state.setPendingConfirmationJson(p.pendingConfirmationJson());
+        state.setPausedFlowJson(null);
+        state.setStatus(FlowExecutionStatus.ACTIVE);
+        log.info("[STATE] resumePausedFlow convId={} intent={} step={}",
+                conversationId, p.activeIntent(), p.currentStepId());
+        return toView(stateRepository.save(state));
+    }
+
+    // Paused flow ka snapshot padho (agent turn me reminder dikhane ke liye); koi na ho to empty.
+    @Transactional(readOnly = true)
+    public Optional<PausedFlow> peekPausedFlow(Integer conversationId, String userRef) {
+        requireOwnedConversation(conversationId, userRef);
+        return stateRepository.findByConversationId(conversationId)
+                .map(AiConversationState::getPausedFlowJson)
+                .filter(json -> json != null && !json.isBlank())
+                .map(this::readPausedFlow);
+    }
+
+    private PausedFlow readPausedFlow(String json) {
+        try {
+            return objectMapper.readValue(json, PausedFlow.class);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Corrupted paused flow JSON", e);
+        }
+    }
+
+    // AGENT-mode intent "active" mark karo (koi flow nahi) taaki agle turns router ke bajaye agent ko jaayein.
+    @Transactional
+    public ConversationStateView startAgent(Integer conversationId, String userRef, String intentName) {
+        requireOwnedConversation(conversationId, userRef);
+        if (intentName == null || intentName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Intent name is required");
+        }
+        AiConversationState state = stateRepository.findByConversationId(conversationId)
+                .orElseGet(() -> newIdleEntity(conversationId));
+        clearFlowMetadata(state);
+        state.setActiveIntent(intentName.trim());
+        state.setStatus(FlowExecutionStatus.ACTIVE);
+        log.info("[STATE] start agent convId={} intent={}", conversationId, intentName);
+        return toView(stateRepository.save(state));
+    }
+
+    // Is active intent ka mode FLOW hai? (AGENT ho to pinned flow load nahi karna.) Unknown -> FLOW maan lo.
+    private boolean isFlowModeIntent(String intentName) {
+        return intentRepository.findByName(intentName)
+                .map(intent -> intent.getMode() != AgentMode.AGENT)
+                .orElse(true);
     }
 
     @Transactional
@@ -325,7 +415,7 @@ public class AiConversationStateService {
             return toView(stateRepository.save(state));
         }
 
-        AiIntentFlow activeFlow = flowRepository.findFirstByIntent_IdAndActiveTrueOrderByVersionDesc(intent.getId())
+        AiIntentFlow activeFlow = flowRepository.findFirstByIntent_IdAndActiveTrueOrderByIdDesc(intent.getId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.BAD_REQUEST, "No active flow configured for intent: " + intent.getName()));
 
@@ -333,13 +423,12 @@ public class AiConversationStateService {
 
         state.setActiveIntent(intent.getName());
         state.setFlowId(activeFlow.getId());
-        state.setFlowVersion(activeFlow.getVersion() == null ? 1 : activeFlow.getVersion());
         state.setCurrentStepId(definition.steps().getFirst().id());
         state.setCollectedSlotsJson(initialSlots == null || initialSlots.isEmpty() ? null : writeJson(initialSlots));
         state.setStatus(FlowExecutionStatus.ACTIVE);
-        log.info("[STATE] init flow convId={} intent={} flowId={} version={} step={} initialSlotKeys={}",
+        log.info("[STATE] init flow convId={} intent={} flowId={} step={} initialSlotKeys={}",
                 state.getConversationId(), state.getActiveIntent(), state.getFlowId(),
-                state.getFlowVersion(), state.getCurrentStepId(),
+                state.getCurrentStepId(),
                 initialSlots == null ? List.of() : initialSlots.keySet());
         return toView(stateRepository.save(state));
     }
@@ -347,7 +436,6 @@ public class AiConversationStateService {
     private void clearFlowMetadata(AiConversationState state) {
         state.setActiveIntent(null);
         state.setFlowId(null);
-        state.setFlowVersion(null);
         state.setCurrentStepId(null);
         state.setCollectedSlotsJson(null);
         state.setHintsJson(null);
@@ -357,6 +445,7 @@ public class AiConversationStateService {
         state.setPendingSuggestionJson(null);
         state.setConfirmationPending(false);
         state.setPendingConfirmationJson(null);
+        state.setPausedFlowJson(null);
     }
 
     private AiConversationState newIdleEntity(Integer conversationId) {
@@ -399,7 +488,6 @@ public class AiConversationStateService {
                 state.getConversationId(),
                 state.getActiveIntent(),
                 state.getFlowId(),
-                state.getFlowVersion(),
                 state.getCurrentStepId(),
                 readMap(state.getCollectedSlotsJson()),
                 readMap(state.getStepOutputsJson()),

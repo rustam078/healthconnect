@@ -5,7 +5,7 @@ import in.healthconnect.ai.engine.flow.FlowStepExecutor;
 import in.healthconnect.ai.engine.flow.StepExecutionResult;
 import in.healthconnect.ai.engine.flow.TemplateRenderer;
 import in.healthconnect.ai.engine.flow.ToolExecutionPort;
-import in.healthconnect.ai.intent.flow.DisplayConfig;
+import in.healthconnect.ai.intent.flow.config.DisplayConfig;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.StepType;
 import in.healthconnect.ai.tool.dto.ToolResult;

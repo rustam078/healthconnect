@@ -70,7 +70,8 @@ public class OffFlowRouter {
 
     private OffFlowDecision parse(String rawReply, TokenUsage usage) {
         try {
-            JsonNode root = objectMapper.readTree(stripFences(rawReply));
+            // LLM kabhi JSON ko fence/prose ke saath wrap karta -> sirf {...} nikaal ke parse karo.
+            JsonNode root = objectMapper.readTree(extractJsonObject(rawReply));
             if (root == null || !root.isObject()) {
                 return chat(rawReply.trim(), usage);
             }
@@ -82,9 +83,35 @@ public class OffFlowRouter {
             String reply = text(root.get("reply"));
             return chat((reply == null || reply.isBlank()) ? FALLBACK_REPLY : reply, usage);
         } catch (Exception e) {
-            log.warn("[OFFFLOW] parse failed, using raw reply: {}", e.getMessage());
-            return chat(rawReply.trim(), usage);
+            // Aksar JSON token-cap pe beech string me truncate ho jaata -> raw braces dikhane ke bajaye
+            // sirf "reply" value nikaal lo; na mile to safe fallback. User ko kabhi raw JSON na dikhe.
+            log.warn("[OFFFLOW] parse failed, salvaging reply: {}", e.getMessage());
+            return chat(salvageReply(rawReply), usage);
         }
+    }
+
+    // Truncated/malformed JSON se "reply":"..." ki value bachao (closing quote na mile to jo bacha hai wahi).
+    private String salvageReply(String raw) {
+        if (raw == null) {
+            return FALLBACK_REPLY;
+        }
+        int idx = raw.indexOf("\"reply\"");
+        int colon = (idx < 0) ? -1 : raw.indexOf(':', idx);
+        int open = (colon < 0) ? -1 : raw.indexOf('"', colon + 1);
+        if (open < 0) {
+            return FALLBACK_REPLY;
+        }
+        String rest = raw.substring(open + 1);
+        int end = -1;
+        for (int i = 0; i < rest.length(); i++) {
+            if (rest.charAt(i) == '"' && (i == 0 || rest.charAt(i - 1) != '\\')) {
+                end = i;
+                break;
+            }
+        }
+        String value = (end >= 0 ? rest.substring(0, end) : rest)
+                .replace("\\n", "\n").replace("\\\"", "\"").replace("\\t", "\t").trim();
+        return value.isBlank() ? FALLBACK_REPLY : value;
     }
 
     private OffFlowDecision chat(String reply, TokenUsage usage) {
@@ -124,17 +151,13 @@ public class OffFlowRouter {
         return (node == null || node.isNull() || !node.isString()) ? null : node.asString();
     }
 
-    private String stripFences(String text) {
-        String trimmed = text.trim();
-        if (trimmed.startsWith("```")) {
-            int firstNewline = trimmed.indexOf('\n');
-            if (firstNewline > 0) {
-                trimmed = trimmed.substring(firstNewline + 1);
-            }
-            if (trimmed.endsWith("```")) {
-                trimmed = trimmed.substring(0, trimmed.length() - 3);
-            }
+    // Pehle '{' se aakhri '}' tak ka hissa - fence/prose/trailing ``` sab ignore ho jaate hain.
+    private String extractJsonObject(String text) {
+        if (text == null) {
+            return "";
         }
-        return trimmed.trim();
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        return (start >= 0 && end > start) ? text.substring(start, end + 1) : text.trim();
     }
 }

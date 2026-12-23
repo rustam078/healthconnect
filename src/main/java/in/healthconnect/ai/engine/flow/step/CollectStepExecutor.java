@@ -7,7 +7,7 @@ import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationResult;
 import in.healthconnect.ai.intent.flow.FlowStep;
 import in.healthconnect.ai.intent.flow.StepType;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import in.healthconnect.ai.support.DateResolver;
 import in.healthconnect.ai.support.TimeResolver;
 import lombok.RequiredArgsConstructor;

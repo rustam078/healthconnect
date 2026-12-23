@@ -4,7 +4,7 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.IntentInfo;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.SlotDefinition;
 import in.healthconnect.ai.intent.flow.StepType;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

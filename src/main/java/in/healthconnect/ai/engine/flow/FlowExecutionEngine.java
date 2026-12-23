@@ -167,8 +167,9 @@ public class FlowExecutionEngine {
                 );
             }
             case ASK_QUESTION -> {
-                // On a SELECT (grounded answer) or LIST (deterministic) step, let its own executor handle it.
-                if (isSelectStep(flow, state.currentStepId()) || isListStep(flow, state.currentStepId())) {
+                // SELECT (grounded), LIST (deterministic) ya QA (grounded Q&A) step apna executor chalaye.
+                if (isSelectStep(flow, state.currentStepId()) || isListStep(flow, state.currentStepId())
+                        || isQaStep(flow, state.currentStepId())) {
                     FlowExecutionContext ctx = contextFrom(state, flow, turn, interp);
                     yield executeLoop(sessionId, ctx);
                 }
@@ -210,13 +211,13 @@ public class FlowExecutionEngine {
             }
             case CHANGE_VALUE -> handleChangeValue(turn, state, flow);
             case UNKNOWN -> {
-                // On a LIST step, "more"/a number can look UNKNOWN — route to its executor instead of pausing.
-                if (isListStep(flow, state.currentStepId())) {
+                // LIST ("more"/number) ya QA ("bas"/sawaal) pe UNKNOWN bhi executor ko do, pause nahi.
+                if (isListStep(flow, state.currentStepId()) || isQaStep(flow, state.currentStepId())) {
                     FlowExecutionContext ctx = contextFrom(state, flow, turn, interp);
                     yield executeLoop(sessionId, ctx);
                 }
                 yield pauseWithClarification(sessionId, resumed,
-                        "I can only help with health and your appointment. " + currentStepReprompt(state),
+                        "Sorry, I didn't quite get that. " + currentStepReprompt(state),
                         "Out of scope or unclear message");
             }
             case PROVIDE_INPUT, SELECT_OPTION, ACCEPT_SUGGESTION, REJECT_SUGGESTION,
@@ -357,11 +358,19 @@ public class FlowExecutionEngine {
 
     // True when the paused step is a LIST — so "more"/a number/anything is routed to its own deterministic executor.
     private boolean isListStep(FlowDefinition flow, String stepId) {
+        return isStepType(flow, stepId, StepType.LIST);
+    }
+
+    // True when the paused step is a QA — so a question/anything is routed to its own grounded executor.
+    private boolean isQaStep(FlowDefinition flow, String stepId) {
+        return isStepType(flow, stepId, StepType.QA);
+    }
+
+    private boolean isStepType(FlowDefinition flow, String stepId, StepType type) {
         if (flow == null || flow.steps() == null || stepId == null) {
             return false;
         }
-        return flow.steps().stream()
-                .anyMatch(s -> stepId.equals(s.id()) && s.type() == StepType.LIST);
+        return flow.steps().stream().anyMatch(s -> stepId.equals(s.id()) && s.type() == type);
     }
 
     private FlowExecutionResult executeLoop(String sessionId, FlowExecutionContext context) {
@@ -598,18 +607,32 @@ public class FlowExecutionEngine {
         );
     }
 
-    // A short nudge back to whatever the paused flow is waiting for, so the user knows how to continue.
+    // Agent se wapas aane pe rukey hue flow ko dobara prompt karo (step re-execute nahi, sirf re-display
+    // taaki options/confirm wapas dikh jaayein aur user waise hi continue kar sake jahan chhoda tha).
+    public FlowExecutionResult repromptAfterResume(String sessionId, ConversationStateView state) {
+        String message = "Chaliye wapas aapki appointment booking par. " + currentStepReprompt(state);
+        return pauseWithClarification(sessionId, new ResumedConversationState(state, null), message, null);
+    }
+
+    // A short, context-aware nudge back to exactly what the step is waiting for (suggestion / options /
+    // confirm / last question), so an unclear reply guides the user instead of dead-ending. Hamesha "cancel"
+    // ka escape-hatch bhi batata, taaki "bas"/"cancel" se user clean bahar aa sake.
     private String currentStepReprompt(ConversationStateView state) {
         if (state == null || state.status() != FlowExecutionStatus.ACTIVE) {
             return "How can I help you with your appointment?";
         }
         if (state.confirmationPending()) {
-            return "Shall I go ahead? Reply **yes** to confirm or **no** to decline.";
+            return "Please reply **yes** to confirm or **no** to decline (or **cancel** to stop).";
+        }
+        if (state.pendingSuggestion() != null && state.pendingSuggestion().label() != null) {
+            return "Would you like to go with **" + state.pendingSuggestion().label()
+                    + "**? Reply **yes**, or name a different option (or **cancel** to stop).";
         }
         if (state.availableOptions() != null && !state.availableOptions().isEmpty()) {
-            return "Please choose one of the options shown above.";
+            return "Please pick one of the options above — reply with its letter (A, B, C …) "
+                    + "or name it (or **cancel** to stop).";
         }
-        return "Let's continue with your appointment — please reply to the last question.";
+        return "Please reply to the last question, or type **cancel** to stop.";
     }
 
     private FlowExecutionResult pauseWithClarification(

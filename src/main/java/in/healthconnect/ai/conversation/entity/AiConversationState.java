@@ -72,9 +72,6 @@ public class AiConversationState extends BaseEntity {
     )
     private AiIntentFlow flow;
 
-    @Column(name = "flow_version")
-    private Integer flowVersion;
-
     @Column(name = "current_step_id", length = 100)
     private String currentStepId;
 
@@ -103,6 +100,10 @@ public class AiConversationState extends BaseEntity {
 
     @Column(name = "pending_confirmation_json", columnDefinition = "TEXT")
     private String pendingConfirmationJson;
+
+    // FLOW -> AGENT switch pe rukey hue flow ka snapshot (JSON). "bas" pe isi se flow resume hota hai.
+    @Column(name = "paused_flow_json", columnDefinition = "TEXT")
+    private String pausedFlowJson;
 
     @Builder.Default
     @Enumerated(EnumType.STRING)

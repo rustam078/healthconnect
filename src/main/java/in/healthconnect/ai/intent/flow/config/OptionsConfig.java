@@ -1,17 +1,16 @@
-package in.healthconnect.ai.intent.flow;
+package in.healthconnect.ai.intent.flow.config;
 
 import java.util.List;
 
+// SELECT step ke options kahan se: source STEP_OUTPUT -> step + path se list nikaalo; source CONSTANT ->
+// inline values list (har value hi id aur label).
 public record OptionsConfig(
         OptionSource source,
         String tool,
         String step,
         String path,
-
-        // CONSTANT source: the inline list of option labels (id = label).
         List<String> values
 ) {
-    // Back-compat for configs/callers defined before CONSTANT options existed.
     public OptionsConfig(OptionSource source, String tool, String step, String path) {
         this(source, tool, step, path, null);
     }

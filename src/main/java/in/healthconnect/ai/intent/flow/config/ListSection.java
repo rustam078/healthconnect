@@ -1,4 +1,4 @@
-package in.healthconnect.ai.intent.flow;
+package in.healthconnect.ai.intent.flow.config;
 
 // RESPOND step me ek nested list (jaise medicines/tests) render karne ki config:
 // field = kaunsi list, header = uska heading, template = per-item format ({field}), emptyText = khaali par.

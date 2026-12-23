@@ -29,6 +29,7 @@ import in.healthconnect.ai.engine.interpreter.InterpretationValidator;
 import in.healthconnect.ai.engine.interpreter.InterpreterContextBuilder;
 import in.healthconnect.ai.engine.interpreter.MessageInterpreter;
 import in.healthconnect.ai.engine.interpreter.OffFlowRouter;
+import in.healthconnect.ai.engine.service.AiAgentService;
 import in.healthconnect.ai.engine.service.AssistantTurnService;
 import in.healthconnect.ai.engine.service.LlmService;
 import in.healthconnect.ai.intent.entity.AiIntent;
@@ -140,7 +141,7 @@ class AssistantControllerTest {
             AiIntent general = intent(3, "GENERAL", "General chat", true);
 
             AiIntentFlow bookFlow = AiIntentFlow.builder()
-                    .intent(book).version(1).active(true).flowDefinition(BOOK_FLOW_JSON).build();
+                    .intent(book).active(true).flowDefinition(BOOK_FLOW_JSON).build();
             bookFlow.setId(101);
             flows.put(101, bookFlow);
 
@@ -162,14 +163,14 @@ class AssistantControllerTest {
                     new Class<?>[]{AiIntentFlowRepository.class},
                     (proxy, method, args) -> switch (method.getName()) {
                         case "findById" -> Optional.ofNullable(flows.get((Integer) args[0]));
-                        case "findFirstByIntent_IdAndActiveTrueOrderByVersionDesc" -> {
+                        case "findFirstByIntent_IdAndActiveTrueOrderByIdDesc" -> {
                             Integer intentId = (Integer) args[0];
                             yield flows.values().stream()
                                     .filter(f -> Boolean.TRUE.equals(f.getActive()))
                                     .filter(f -> f.getIntent() != null && intentId.equals(f.getIntent().getId()))
                                     .findFirst();
                         }
-                        case "findByIntent_IdInAndActiveTrueOrderByVersionDesc" -> {
+                        case "findByIntent_IdInAndActiveTrueOrderByIdDesc" -> {
                             @SuppressWarnings("unchecked")
                             Collection<Integer> ids = (Collection<Integer>) args[0];
                             yield flows.values().stream()
@@ -257,7 +258,7 @@ class AssistantControllerTest {
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
                             new SelectStepExecutor(llm,
-                                    new OptionMatcher(new TimeResolver(), new DateResolver())),
+                                    new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),
                             new RespondStepExecutor()
@@ -267,8 +268,11 @@ class AssistantControllerTest {
 
             StubCurrentUserProvider userProvider = new StubCurrentUserProvider(42);
             OffFlowRouter offFlowRouter = new OffFlowRouter(llm, mapper);
+            // Agent service tab tak call nahi hota jab tak koi intent AGENT-mode na ho (ye sab FLOW hain).
+            AiAgentService agentService = new AiAgentService(null, null, null, null, null, null);
             AssistantTurnService turnService = new AssistantTurnService(
-                    contextBuilder, interpreter, offFlowRouter, convStore, stateService, engine, userProvider);
+                    contextBuilder, interpreter, offFlowRouter, agentService, intentRepo,
+                    convStore, stateService, engine, userProvider);
             assistantController = new AssistantController(null, turnService);
             conversationController = new ConversationController(convStore, stateService, userProvider);
         }

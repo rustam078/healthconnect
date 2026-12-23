@@ -2,7 +2,7 @@ package in.healthconnect.ai.engine.flow;
 
 import in.healthconnect.ai.engine.flow.OptionMatcher.MatchResult;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import in.healthconnect.ai.support.DateResolver;
 import in.healthconnect.ai.support.TimeResolver;
 import org.junit.jupiter.api.Test;

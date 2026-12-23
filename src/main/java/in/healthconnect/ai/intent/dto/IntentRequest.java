@@ -1,5 +1,13 @@
 package in.healthconnect.ai.intent.dto;
 
-// Admin create/update body for an intent. enabled null = treat as enabled.
-public record IntentRequest(String name, String description, Boolean enabled) {
+import in.healthconnect.ai.intent.entity.AgentMode;
+
+public record IntentRequest(
+        String name,
+        String description,
+        Boolean enabled,
+        AgentMode mode,
+        String agentTools,
+        String agentPrompt
+) {
 }

@@ -13,15 +13,19 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
 import in.healthconnect.ai.engine.prompt.ResponseLimits;
 import in.healthconnect.ai.engine.service.LlmService;
-import in.healthconnect.ai.intent.flow.DisplayConfig;
-import in.healthconnect.ai.intent.flow.DataReference;
-import in.healthconnect.ai.intent.flow.FilterConfig;
-import in.healthconnect.ai.intent.flow.ValueSource;
+import in.healthconnect.ai.intent.flow.config.DisplayConfig;
+import in.healthconnect.ai.intent.flow.value.DataReference;
+import in.healthconnect.ai.intent.flow.config.FilterConfig;
+import in.healthconnect.ai.intent.flow.value.ValueSource;
 import in.healthconnect.ai.intent.flow.FlowStep;
-import in.healthconnect.ai.intent.flow.OptionSource;
-import in.healthconnect.ai.intent.flow.OptionsConfig;
-import in.healthconnect.ai.intent.flow.SelectMode;
+import in.healthconnect.ai.intent.flow.config.OptionSource;
+import in.healthconnect.ai.intent.flow.config.OptionsConfig;
+import in.healthconnect.ai.intent.flow.config.SelectMode;
 import in.healthconnect.ai.intent.flow.StepType;
+import in.healthconnect.ai.intent.flow.value.ValueType;
+import in.healthconnect.ai.engine.flow.SchemaFormats;
+import in.healthconnect.ai.tool.entity.AiTool;
+import in.healthconnect.ai.tool.repository.AiToolRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +51,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
     private static final Logger log = LoggerFactory.getLogger(SelectStepExecutor.class);
     private final LlmService llmService;
     private final OptionMatcher optionMatcher;
+    private final AiToolRepository toolRepository;
 
     @Override
     public StepType supportedType() {
@@ -131,7 +136,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
             return null;
         }
         String hintValue = String.valueOf(raw).trim();
-        MatchResult match = optionMatcher.match(hintValue, options, step.valueType());
+        MatchResult match = optionMatcher.match(hintValue, options, matchType(context, step));
         return switch (match.outcome()) {
             case EXACT -> {
                 applySelection(context, step, match.option());
@@ -165,7 +170,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
         if (existing == null) {
             return null;
         }
-        MatchResult match = optionMatcher.match(String.valueOf(existing), options, step.valueType());
+        MatchResult match = optionMatcher.match(String.valueOf(existing), options, matchType(context, step));
         if (match.outcome() == MatchResult.Outcome.EXACT) {
             applySelection(context, step, match.option());
             log.info("[STEP:SELECT] step={} kept {}={} (still available)", step.id(), step.saveAs(), existing);
@@ -201,7 +206,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
         if (matched == null) {
             // The reply was not an exact id (e.g. "2pm" for a "14:00:00" slot) — resolve it the same
             // robust way a hint is resolved, so time formats and spelling are tolerated deterministically.
-            MatchResult resolved = optionMatcher.match(optionId, options, step.valueType());
+            MatchResult resolved = optionMatcher.match(optionId, options, matchType(context, step));
             if (resolved.outcome() == MatchResult.Outcome.EXACT) {
                 matched = resolved.option();
             }
@@ -349,7 +354,7 @@ public class SelectStepExecutor implements FlowStepExecutor {
         for (Object item : list) {
             Object childRaw = FlowExecutionContext.navigatePath(item, childStep.childrenPath());
             if (childRaw instanceof List<?> childList
-                    && optionMatcher.match(hint, toOptionItems(childList, null, null), childStep.valueType())
+                    && optionMatcher.match(hint, toOptionItems(childList, null, null), matchType(context, childStep))
                     .outcome() == MatchResult.Outcome.EXACT) {
                 matching.add(item);
             }
@@ -430,6 +435,24 @@ public class SelectStepExecutor implements FlowStepExecutor {
             }
         }
         return flattened;
+    }
+
+    // SELECT ki match-type: pehle producer tool ke OUTPUT schema se derive karo (time/date "format") -
+    // ility-ai jaisa single-source-of-truth. Schema me format na ho to step ka manual valueType (back-compat).
+    private ValueType matchType(FlowExecutionContext context, FlowStep step) {
+        OptionsConfig opts = step.options();
+        if (opts != null && opts.step() != null && !opts.step().isBlank()) {
+            FlowStep producer = context.findStep(opts.step());
+            if (producer != null && producer.tool() != null && !producer.tool().isBlank()) {
+                String schema = toolRepository.findByNameAndEnabledTrue(producer.tool())
+                        .map(AiTool::getOutputSchema).orElse(null);
+                ValueType derived = SchemaFormats.matchType(schema, step.childrenPath());
+                if (derived != null) {
+                    return derived;
+                }
+            }
+        }
+        return step.valueType();
     }
 
     private List<OptionItem> toOptionItems(List<?> items, DisplayConfig display, List<String> infoFields) {

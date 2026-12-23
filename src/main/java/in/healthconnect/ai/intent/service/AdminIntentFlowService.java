@@ -12,9 +12,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-// Admin CRUD for the new (typed, versioned) intent flows. The request body IS the flow JSON - the intent
-// and version are read from inside it (no separate request DTO). Every create/update validates the JSON
-// first, so a broken flow is never stored. Soft-delete via is_deleted.
+// Admin CRUD for the typed intent flows. The request body IS the flow JSON - the intent is read from
+// inside it (no separate request DTO). Every create/update validates the JSON first, so a broken flow is
+// never stored. Soft-delete via is_deleted.
 @Service
 public class AdminIntentFlowService {
 
@@ -58,7 +58,6 @@ public class AdminIntentFlowService {
 
     private AiIntentFlow apply(AiIntentFlow flow, FlowDefinition definition, String flowJson, boolean active) {
         flow.setIntent(intentByName(definition.intent()));
-        flow.setVersion(definition.version() == null ? 1 : definition.version());
         flow.setFlowDefinition(flowJson);
         flow.setActive(active);
         return flow;

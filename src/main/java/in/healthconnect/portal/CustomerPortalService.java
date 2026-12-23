@@ -97,11 +97,15 @@ public class CustomerPortalService {
         return all.stream().distinct().filter(t -> !freeSet.contains(t)).sorted().toList();
     }
 
+    // status null -> saare appointments; warna sirf us status wale (COMPLETED/SCHEDULED/NO_SHOW/CANCELLED).
     @Transactional(readOnly = true)
-    public Page<AppointmentResponse> myAppointments(Pageable pageable) {
-        return appointmentRepository
-                .findByPatientIdOrderByAppointmentDateDescStartTimeDesc(currentUser.requirePatientId(), pageable)
-                .map(AppointmentUtils::mapToAppointmentResponse);
+    public Page<AppointmentResponse> myAppointments(AppointmentStatus status, Pageable pageable) {
+        Integer patientId = currentUser.requirePatientId();
+        Page<Appointment> page = (status == null)
+                ? appointmentRepository.findByPatientIdOrderByAppointmentDateDescStartTimeDesc(patientId, pageable)
+                : appointmentRepository.findByPatientIdAndStatusOrderByAppointmentDateDescStartTimeDesc(
+                        patientId, status, pageable);
+        return page.map(AppointmentUtils::mapToAppointmentResponse);
     }
 
     @Transactional

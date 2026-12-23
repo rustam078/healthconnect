@@ -52,6 +52,11 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Intege
     @EntityGraph(attributePaths = {"doctor", "patient"})
     Page<Appointment> findByPatientIdOrderByAppointmentDateDescStartTimeDesc(Integer patientId, Pageable pageable);
 
+    // Patient ke appointments ek status se filter (jaise sirf COMPLETED/SCHEDULED).
+    @EntityGraph(attributePaths = {"doctor", "patient"})
+    Page<Appointment> findByPatientIdAndStatusOrderByAppointmentDateDescStartTimeDesc(
+            Integer patientId, AppointmentStatus status, Pageable pageable);
+
     // Booked (non-cancelled) appointments for a doctor on a date, to work out free slots.
     List<Appointment> findByDoctorIdAndAppointmentDateAndStatusNot(Integer doctorId, LocalDate appointmentDate, AppointmentStatus status);
 

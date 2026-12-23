@@ -8,8 +8,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.HashSet;
 import java.util.Set;
 
-// Validates a new-model flow JSON before it is saved, so a broken flow never reaches the engine. Parses
-// into FlowDefinition and checks the basics: steps exist, ids are present + unique, every step has a type.
+// Flow JSON ko save se pehle validate karta - taaki toota flow kabhi engine tak na pahunche. Parse karke
+// basics check: steps hain, har step ka id hai + unique, aur har step ka type set hai.
 @Service
 public class FlowDefinitionValidator {
 

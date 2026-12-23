@@ -1,13 +1,21 @@
 package in.healthconnect.ai.intent.flow;
 
+import in.healthconnect.ai.intent.flow.config.DisplayConfig;
+import in.healthconnect.ai.intent.flow.config.FilterConfig;
+import in.healthconnect.ai.intent.flow.config.ListSection;
+import in.healthconnect.ai.intent.flow.config.OptionsConfig;
+import in.healthconnect.ai.intent.flow.config.RecommendationConfig;
+import in.healthconnect.ai.intent.flow.config.SelectMode;
+import in.healthconnect.ai.intent.flow.value.DataReference;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import lombok.Builder;
 
 import java.util.List;
 import java.util.Map;
 
-// One configured step of an intent flow. Deserialized from the flow JSON by field name (Jackson), and
-// built programmatically via the generated builder — so callers set only the fields a step type needs
-// (no long positional argument lists).
+// Intent flow ka ek configured step. Flow JSON se field-naam ke hisaab se deserialize hota (Jackson), aur
+// code me builder se banta - har step-type sirf apne zaroori fields set karta (lambi positional list nahi).
+// Neeche fields step-type ke hisaab se grouped hain.
 @Builder
 public record FlowStep(
         String id,
@@ -37,21 +45,21 @@ public record FlowStep(
         String message,
         List<String> summary,
 
-        // SELECT: option fields exposed for list detail and grounded entity Q&A (empty = none shared)
+        // SELECT: option ke konse fields list-detail aur grounded Q&A ko dikhein (khaali = kuch nahi)
         List<String> infoFields,
 
-        // SELECT: when no options are available — the message to show, and a step id to jump back to.
+        // SELECT: options na milne par - kya message dikhe, aur kis step id pe wapas jump ho
         String emptyMessage,
         String onEmptyGoTo,
 
-        // COLLECT: optional prompt variants — one is picked at random each ask so it does not feel static.
+        // COLLECT: alag-alag prompt variants - har baar ek random chunta taaki static na lage
         List<String> prompts,
 
-        // LIST: how many items to show per page (deterministic paginated list); null falls back to a default.
+        // LIST: ek page me kitne items (paginated list); null = default
         Integer pageSize,
 
-        // RESPOND: render a prior step's output OBJECT - {field} in message from that object, plus nested
-        // list sections (e.g. medicines, tests). fromStep = us step ka id jiska output render karna hai.
+        // RESPOND: prior step ke output OBJECT ko render karo - message me {field}, plus nested list sections
+        // (jaise medicines, tests). fromStep = us step ka id jiska output dikhana hai.
         String fromStep,
         List<ListSection> sections
 ) {

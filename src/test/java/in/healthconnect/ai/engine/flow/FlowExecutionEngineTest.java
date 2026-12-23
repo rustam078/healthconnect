@@ -213,19 +213,11 @@ class FlowExecutionEngineTest {
                     new Class<?>[]{AiIntentFlowRepository.class},
                     (proxy, method, args) -> switch (method.getName()) {
                         case "findById" -> Optional.ofNullable(flows.get((Integer) args[0]));
-                        case "findFirstByIntent_IdAndActiveTrueOrderByVersionDesc" -> {
+                        case "findFirstByIntent_IdAndActiveTrueOrderByIdDesc" -> {
                             Integer id = (Integer) args[0];
                             yield flows.values().stream()
                                     .filter(f -> Boolean.TRUE.equals(f.getActive()))
                                     .filter(f -> f.getIntent() != null && id.equals(f.getIntent().getId()))
-                                    .max(Comparator.comparing(AiIntentFlow::getVersion));
-                        }
-                        case "findFirstByIntent_NameAndVersionOrderByIdDesc" -> {
-                            String name = (String) args[0];
-                            Integer ver = (Integer) args[1];
-                            yield flows.values().stream()
-                                    .filter(f -> f.getIntent() != null && name.equalsIgnoreCase(f.getIntent().getName()))
-                                    .filter(f -> ver.equals(f.getVersion()))
                                     .max(Comparator.comparing(AiIntentFlow::getId));
                         }
                         default -> throw new UnsupportedOperationException(method.getName());
@@ -272,7 +264,7 @@ class FlowExecutionEngineTest {
                     List.of(
                             new CollectStepExecutor(new DateResolver(), new TimeResolver()),
                             new SelectStepExecutor(stubLlm,
-                                    new OptionMatcher(new TimeResolver(), new DateResolver())),
+                                    new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools()),
                             new ToolStepExecutor(toolPort),
                             new ConfirmStepExecutor(),
                             new RespondStepExecutor()
@@ -299,12 +291,12 @@ class FlowExecutionEngineTest {
             intents.put("CANCEL_APPOINTMENT", cancel);
 
             AiIntentFlow bookFlow = AiIntentFlow.builder()
-                    .intent(book).version(1).active(true).flowDefinition(BOOK_APPOINTMENT_JSON).build();
+                    .intent(book).active(true).flowDefinition(BOOK_APPOINTMENT_JSON).build();
             bookFlow.setId(101);
             flows.put(101, bookFlow);
 
             AiIntentFlow cancelFlow = AiIntentFlow.builder()
-                    .intent(cancel).version(1).active(true).flowDefinition(CANCEL_FLOW_JSON).build();
+                    .intent(cancel).active(true).flowDefinition(CANCEL_FLOW_JSON).build();
             cancelFlow.setId(102);
             flows.put(102, cancelFlow);
 
@@ -482,7 +474,6 @@ class FlowExecutionEngineTest {
                                 "appointmentReason", "headache", null, Map.of()),
                         true, null));
         assertThat(missingStepRes.status()).isEqualTo(FlowExecutionStatus.FAILED);
-        assertThat(started.flowVersion()).isEqualTo(1);
     }
 
     @Test

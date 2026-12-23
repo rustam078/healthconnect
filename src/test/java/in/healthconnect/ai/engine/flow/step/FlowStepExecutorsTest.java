@@ -12,19 +12,20 @@ import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationResult;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.engine.service.LlmService;
-import in.healthconnect.ai.intent.flow.DataReference;
-import in.healthconnect.ai.intent.flow.DisplayConfig;
-import in.healthconnect.ai.intent.flow.ListSection;
-import in.healthconnect.ai.intent.flow.FilterConfig;
+import in.healthconnect.ai.intent.flow.value.DataReference;
+import in.healthconnect.ai.intent.flow.config.DisplayConfig;
+import in.healthconnect.ai.intent.flow.config.ListSection;
+import tools.jackson.databind.json.JsonMapper;
+import in.healthconnect.ai.intent.flow.config.FilterConfig;
 import in.healthconnect.ai.intent.flow.FlowDefinition;
 import in.healthconnect.ai.intent.flow.FlowStep;
-import in.healthconnect.ai.intent.flow.OptionSource;
-import in.healthconnect.ai.intent.flow.OptionsConfig;
-import in.healthconnect.ai.intent.flow.RecommendationConfig;
-import in.healthconnect.ai.intent.flow.SelectMode;
+import in.healthconnect.ai.intent.flow.config.OptionSource;
+import in.healthconnect.ai.intent.flow.config.OptionsConfig;
+import in.healthconnect.ai.intent.flow.config.RecommendationConfig;
+import in.healthconnect.ai.intent.flow.config.SelectMode;
 import in.healthconnect.ai.intent.flow.StepType;
-import in.healthconnect.ai.intent.flow.ValueSource;
-import in.healthconnect.ai.intent.flow.ValueType;
+import in.healthconnect.ai.intent.flow.value.ValueSource;
+import in.healthconnect.ai.intent.flow.value.ValueType;
 import in.healthconnect.ai.support.DateResolver;
 import in.healthconnect.ai.support.TimeResolver;
 import in.healthconnect.ai.tool.dto.ToolResult;
@@ -44,7 +45,7 @@ class FlowStepExecutorsTest {
     private FlowExecutionContext emptyCtx(String stepId) {
         return FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
-                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of()))
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", List.of()))
                 .currentStepId(stepId)
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("")
@@ -131,7 +132,7 @@ class FlowStepExecutorsTest {
     @Test
     void selectRendersOptionLabelFromDisplayTemplate() {
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
                 .mode(SelectMode.CHOOSE)
@@ -152,7 +153,7 @@ class FlowStepExecutorsTest {
     @Test
     void selectBuildsOptionsFromConstantInlineList() {
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep genderStep = FlowStep.builder()
                 .id("select_gender").type(StepType.SELECT).required(true).prompt("Select gender:")
                 .mode(SelectMode.CHOOSE)
@@ -177,7 +178,7 @@ class FlowStepExecutorsTest {
     void selectJumpsBackWithMessageWhenNoOptionsAndOnEmptyGoToSet() {
         // stepOutputs me kuch seed nahi -> options empty -> GOTO (onEmptyGoTo) chale.
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep dateStep = collectStep("collect_date", "date", ValueType.DATE, true, "Which date?");
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Choose a doctor:")
@@ -189,7 +190,7 @@ class FlowStepExecutorsTest {
                 .build();
         FlowExecutionContext ctx = FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
-                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(dateStep, doctorStep)))
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", List.of(dateStep, doctorStep)))
                 .currentStepId("select_doctor")
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("")
@@ -213,7 +214,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep doctorStep = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true).prompt("Which doctor would you like?")
                 .mode(SelectMode.CHOOSE)
@@ -224,7 +225,7 @@ class FlowStepExecutorsTest {
                 .build();
         FlowExecutionContext ctx = FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
-                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(doctorStep)))
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", List.of(doctorStep)))
                 .currentStepId("select_doctor")
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .interpretation(new InterpretationResult(InterpretationAction.ASK_QUESTION, "BOOK_APPOINTMENT", null, null, null, Map.of()))
@@ -253,7 +254,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep chooseStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -291,7 +292,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -327,7 +328,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -364,7 +365,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
 
         FlowStep selectDoctor = FlowStep.builder()
                 .id("select_doctor").type(StepType.SELECT).required(true)
@@ -381,7 +382,7 @@ class FlowStepExecutorsTest {
 
         FlowExecutionContext ctx = FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
-                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)))
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", List.of(selectDoctor, selectTime)))
                 .currentStepId("select_doctor")
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("").hints(new HashMap<>(Map.of("startTime", "11am")))
@@ -398,7 +399,7 @@ class FlowStepExecutorsTest {
         // lacks the stated time; the time is resolved later at the time step.
         FlowExecutionContext doctorCtx = FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
-                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(selectDoctor, selectTime)))
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", List.of(selectDoctor, selectTime)))
                 .currentStepId("select_doctor")
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("").hints(new HashMap<>(Map.of("startTime", "11am", "doctorId", "Rustam Ali")))
@@ -418,7 +419,7 @@ class FlowStepExecutorsTest {
                         return new LlmResponse("", TokenUsage.none());
                     }
                 },
-                new OptionMatcher(new TimeResolver(), new DateResolver()));
+                new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -448,7 +449,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep timeStep = FlowStep.builder()
                 .id("select_time").type(StepType.SELECT).valueType(ValueType.TIME).required(true)
                 .mode(SelectMode.CHOOSE)
@@ -480,7 +481,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                failingLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
 
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
@@ -506,7 +507,7 @@ class FlowStepExecutorsTest {
                 Map.of("id", 5, "name", "Cardiology"),
                 Map.of("id", 7, "name", "General Medicine"));
         SelectStepExecutor select = new SelectStepExecutor(
-                null, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                null, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
                 .mode(SelectMode.SUGGEST)
@@ -537,7 +538,7 @@ class FlowStepExecutorsTest {
             }
         };
         SelectStepExecutor select = new SelectStepExecutor(
-                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()));
+                stubLlm, new OptionMatcher(new TimeResolver(), new DateResolver()), in.healthconnect.ai.TestStubs.noOpTools());
 
         FlowStep suggestStep = FlowStep.builder()
                 .id("select_spec").type(StepType.SELECT).required(true)
@@ -605,7 +606,7 @@ class FlowStepExecutorsTest {
                 .build();
         FlowExecutionContext timeCtx = FlowExecutionContext.builder()
                 .conversationId(1).userRef("user-1").activeIntent("BOOK_APPOINTMENT")
-                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", 1, List.of(findDoctorsStep, timeStep)))
+                .flowDefinition(new FlowDefinition("BOOK_APPOINTMENT", "Book", List.of(findDoctorsStep, timeStep)))
                 .currentStepId("select_time")
                 .collectedSlots(new HashMap<>()).stepOutputs(new HashMap<>())
                 .rawUserMessage("")
@@ -764,5 +765,41 @@ class FlowStepExecutorsTest {
                 .contains("Diagnosis:** Gastritis")
                 .contains("- Pantop (40mg, OD)")
                 .contains("No tests advised.");
+    }
+
+    @Test
+    void qaStepShowsDetailFirstThenAnswersGroundedThenExitsOnBas() {
+        LlmService stubLlm = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
+                return new LlmResponse("Pantop acidity kam karta hai.", TokenUsage.none());
+            }
+        };
+        QaStepExecutor qa = new QaStepExecutor(stubLlm, JsonMapper.builder().build());
+        FlowStep step = FlowStep.builder()
+                .id("ask").type(StepType.QA)
+                .fromStep("fetch_consultation")
+                .message("**Diagnosis:** {diagnosis}")
+                .prompt("Kuch poochein ya bas likhein.")
+                .build();
+        FlowExecutionContext ctx = emptyCtx("ask");
+        ctx.getStepOutputs().put("fetch_consultation", Map.of("diagnosis", "Gastritis"));
+
+        // 1. First entry (pick turn) -> detail + prompt, waits.
+        ctx.setRawUserMessage("2");
+        StepExecutionResult first = qa.execute(ctx, step);
+        assertThat(first.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(first.message()).contains("Gastritis").contains("bas likhein");
+
+        // 2. A question -> grounded answer, still waiting.
+        ctx.setRawUserMessage("ye medicine kis liye hai?");
+        StepExecutionResult ans = qa.execute(ctx, step);
+        assertThat(ans.status()).isEqualTo(Status.WAIT_INPUT);
+        assertThat(ans.message()).contains("Pantop acidity");
+
+        // 3. "bas" -> flow completes.
+        ctx.setRawUserMessage("bas");
+        StepExecutionResult done = qa.execute(ctx, step);
+        assertThat(done.status()).isEqualTo(Status.COMPLETED);
     }
 }
