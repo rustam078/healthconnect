@@ -83,6 +83,11 @@ public class MessageInterpreter {
 
         TokenUsage usage = (response != null && response.usage() != null) ? response.usage() : TokenUsage.none();
 
+        if (response != null && !response.ok()) {
+            // LLM fail (503/unavailable) - error-text ko parse mat karo, invalid outcome lauta do.
+            log.warn("[INTERPRETER] LLM unavailable, skipping parse");
+            return new InterpretationOutcome(InterpretationResult.unknown(), false, response.reply(), usage);
+        }
         if (response == null || response.reply() == null || response.reply().isBlank()) {
             log.warn("[INTERPRETER] empty LLM response");
             return new InterpretationOutcome(InterpretationResult.unknown(), false, "Empty response from interpreter LLM", usage);

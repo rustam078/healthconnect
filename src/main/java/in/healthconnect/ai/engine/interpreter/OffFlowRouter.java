@@ -57,6 +57,10 @@ public class OffFlowRouter {
         String prompt = AiPrompts.OFFFLOW_ROUTER.replace("{intents}", formatIntents(context));
         LlmResponse response = llmService.complete(prompt, history, userMessage, ResponseLimits.GENERAL_ANSWER_TOKENS);
         TokenUsage usage = (response != null && response.usage() != null) ? response.usage() : TokenUsage.none();
+        // LLM fail (503/unavailable) -> uska clean message seedha dikhao, error-text parse mat karo.
+        if (response != null && !response.ok()) {
+            return chat(response.reply(), usage);
+        }
         if (response == null || response.reply() == null || response.reply().isBlank()) {
             return chat(FALLBACK_REPLY, usage);
         }

@@ -3,6 +3,7 @@ import in.healthconnect.ai.engine.config.AiModelRepository;
 import in.healthconnect.ai.engine.config.AiModel;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.openai.OpenAiChatModel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -71,6 +72,10 @@ public class ModelGateway {
             options.extraBody(Map.of("chat_template_kwargs", Map.of("enable_thinking", false)));
         }
         OpenAiChatModel chatModel = OpenAiChatModel.builder().options(options.build()).build();
-        return ChatClient.builder(chatModel).build();
+        // SimpleLoggerAdvisor: request/response + token usage DEBUG log (observability). Dekhne ke liye
+        // application.properties me: logging.level.org.springframework.ai.chat.client.advisor=DEBUG
+        return ChatClient.builder(chatModel)
+                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .build();
     }
 }

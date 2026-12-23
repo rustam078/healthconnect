@@ -38,7 +38,8 @@ public class LlmService {
     public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
         ChatClient client = modelGateway.chatClient();
         if (client == null) {
-            return new LlmResponse("No AI model is enabled. Add an enabled row to the ai_model table.", TokenUsage.none());
+            log.warn("[llm] no enabled AI model configured");
+            return LlmResponse.failed("AI assistant abhi available nahi hai. Admin se ek model enable karwayein.");
         }
         try {
             var request = client.prompt()
@@ -54,7 +55,7 @@ public class LlmService {
             return new LlmResponse(reply, usageOf(response));
         } catch (Exception e) {
             log.warn("[llm] call failed: {}", e.getMessage());
-            return new LlmResponse("AI model call failed (" + e.getMessage() + "). Check the ai_model row.", TokenUsage.none());
+            return LlmResponse.failed("Assistant abhi thodi der ke liye busy hai — kripya ek minute me dobara bhejein.");
         }
     }
 

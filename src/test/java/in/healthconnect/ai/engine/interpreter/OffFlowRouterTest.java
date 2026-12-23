@@ -104,4 +104,18 @@ class OffFlowRouterTest {
                 .route(context(), List.of(), "what is cardiology");
         assertThat(decision.isChat()).isTrue();
     }
+
+    @Test
+    void llmFailureShowsCleanMessageNotParsedGarbage() {
+        LlmService failing = new LlmService(null) {
+            @Override
+            public LlmResponse complete(String systemPrompt, List<ChatTurn> history, String userMessage, Integer maxOutputTokens) {
+                return LlmResponse.failed("Assistant abhi busy hai, dobara try karein.");
+            }
+        };
+        OffFlowDecision decision = new OffFlowRouter(failing, mapper)
+                .route(context(), List.of(), "mere appointments dikhao");
+        assertThat(decision.isChat()).isTrue();
+        assertThat(decision.reply()).isEqualTo("Assistant abhi busy hai, dobara try karein.");
+    }
 }

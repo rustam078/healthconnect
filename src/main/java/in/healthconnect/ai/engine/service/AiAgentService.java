@@ -73,6 +73,11 @@ public class AiAgentService {
             add(totals, llm.usage());
             log.info("[AGENT] conv={} step={} tokens(p/c/t)={}/{}/{} LLM: {}", conv.getSessionId(), step, totals[0], totals[1], totals[2], llm.reply());
 
+            // LLM fail (503/unavailable) -> seedha clean message, parse/loop mat karo.
+            if (!llm.ok()) {
+                return finish(conv, llm.reply(), totals);
+            }
+
             // Agent ne dusre intent pe handoff maanga -> koi visible reply save nahi, caller us flow pe le jaata.
             String handoff = parseHandoff(llm.reply());
             if (handoff != null) {

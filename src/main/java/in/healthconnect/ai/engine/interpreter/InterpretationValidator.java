@@ -36,146 +36,146 @@ public class InterpretationValidator {
         return validateDetailed(raw, context).result();
     }
 
+    // Thin dispatch: har action ka apna validator method (slot-filter + guards wahin). Pehle ye ek 140-line
+    // switch tha.
     public ValidationOutcome validateDetailed(InterpretationResult raw, InterpreterContext context) {
         if (raw == null || raw.action() == null || context == null) {
             return ValidationOutcome.invalid("Missing interpretation result or context");
         }
-
-        InterpretationAction action = raw.action();
         String activeIntent = blankToNull(context.activeIntent());
-        String intent = blankToNull(raw.intent());
-        String slot = blankToNull(raw.slot());
-        String value = blankToNull(raw.value());
-        String optionId = blankToNull(raw.optionId());
-
-        return switch (action) {
-            case START_INTENT -> {
-                if (activeIntent != null) {
-                    yield ValidationOutcome.invalid("Cannot start intent while a flow is already active");
-                }
-                String canonicalIntent = matchAllowedIntent(intent, context);
-                if (canonicalIntent == null || !hasFlowOrIsGeneral(canonicalIntent, context)) {
-                    yield ValidationOutcome.invalid("Unknown, disabled, or non-executable intent: " + safeLabel(intent));
-                }
-                Set<String> targetCollectSlots = collectSlotNamesForIntent(canonicalIntent, context);
-                Map<String, Object> filteredSlots = filterExtractedSlots(raw.extractedSlots(), targetCollectSlots);
-                Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(canonicalIntent, context));
-                yield ValidationOutcome.ok(new InterpretationResult(
-                        action, canonicalIntent, null, null, null, filteredSlots, filteredMentions));
-            }
-            case SWITCH_INTENT -> {
-                if (activeIntent == null) {
-                    yield ValidationOutcome.invalid("Cannot switch intent when no flow is active");
-                }
-                String canonicalIntent = matchAllowedIntent(intent, context);
-                if (canonicalIntent == null || !hasFlowOrIsGeneral(canonicalIntent, context)) {
-                    yield ValidationOutcome.invalid("Unknown, disabled, or non-executable target intent: " + safeLabel(intent));
-                }
-                if (canonicalIntent.equalsIgnoreCase(activeIntent)) {
-                    yield ValidationOutcome.invalid("Target intent matches the already active intent");
-                }
-                Set<String> targetCollectSlots = collectSlotNamesForIntent(canonicalIntent, context);
-                Map<String, Object> filteredSlots = filterExtractedSlots(raw.extractedSlots(), targetCollectSlots);
-                Map<String, Object> filteredMentions =
-                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(canonicalIntent, context));
-                yield ValidationOutcome.ok(new InterpretationResult(
-                        action, canonicalIntent, null, null, null, filteredSlots, filteredMentions));
-            }
-            case PROVIDE_INPUT -> {
-                String expectedSlot = blankToNull(context.expectedSlot());
-                if (activeIntent == null
-                        || context.currentStepType() != StepType.COLLECT
-                        || expectedSlot == null
-                        || slot == null
-                        || !expectedSlot.equals(slot)
-                        || !isCollectSlot(expectedSlot, activeIntent, context)
-                        || value == null) {
-                    yield ValidationOutcome.invalid(
-                            "PROVIDE_INPUT requires a COLLECT step matching the expected slot and non-blank value");
-                }
-                Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
-                Map<String, Object> filteredMentions =
-                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
-                yield ValidationOutcome.ok(new InterpretationResult(
-                        action, activeIntent, expectedSlot, value, null, filteredSlots, filteredMentions));
-            }
-            case CHANGE_VALUE -> {
-                // A null value is allowed: it means "re-open this slot" (show the options / ask again).
-                // The slot must already be set, OR be the SELECT step we are on now — so "show me other
-                // doctors" / "change the doctor" works even before a doctor has been picked.
-                boolean targetsActiveSelect = context.currentStepType() == StepType.SELECT
-                        && slot != null && slot.equals(blankToNull(context.expectedSlot()));
-                if (activeIntent == null
-                        || slot == null
-                        || !isChangeableSlot(slot, activeIntent, context)
-                        || (!context.collectedSlots().containsKey(slot) && !targetsActiveSelect)) {
-                    yield ValidationOutcome.invalid(
-                            "CHANGE_VALUE must target a previously set slot (COLLECT or SELECT)");
-                }
-                Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
-                Map<String, Object> filteredMentions =
-                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
-                yield ValidationOutcome.ok(new InterpretationResult(
-                        action, activeIntent, slot, value, null, filteredSlots, filteredMentions));
-            }
-            case SELECT_OPTION -> {
-                if (context.currentStepType() != StepType.SELECT) {
-                    yield ValidationOutcome.invalid("SELECT_OPTION is only allowed during a SELECT step");
-                }
-                String matchedOptionId = matchAvailableOption(optionId, context);
-                if (matchedOptionId == null) {
-                    yield ValidationOutcome.invalid("Selected optionId is not in available options");
-                }
-                Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
-                Map<String, Object> filteredMentions =
-                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
-                yield ValidationOutcome.ok(new InterpretationResult(
-                        action,
-                        activeIntent,
-                        blankToNull(context.expectedSlot()),
-                        null,
-                        matchedOptionId,
-                        filteredSlots,
-                        filteredMentions
-                ));
-            }
-            case ACCEPT_SUGGESTION, REJECT_SUGGESTION -> {
-                OptionItem pending = context.pendingSuggestion();
-                String serverSuggestionId = pending == null ? null : blankToNull(pending.id());
-                if (serverSuggestionId == null) {
-                    yield ValidationOutcome.invalid("No pending suggestion exists to accept or reject");
-                }
-                // Values named alongside the accept/reject (e.g. "ok, book it for tomorrow at 10am") are
-                // kept: a COLLECT value (date) as an extracted slot, a SELECT value (time) as a hint.
-                Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
-                Map<String, Object> filteredMentions =
-                        filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
-                yield ValidationOutcome.ok(new InterpretationResult(
-                        action,
-                        activeIntent,
-                        blankToNull(context.expectedSlot()),
-                        null,
-                        serverSuggestionId,
-                        filteredSlots,
-                        filteredMentions
-                ));
-            }
-            case CONFIRM_ACTION, DECLINE_ACTION -> {
-                if (context.currentStepType() != StepType.CONFIRM || !context.confirmationPending()) {
-                    yield ValidationOutcome.invalid("Confirmation action requires a pending CONFIRM step");
-                }
-                yield ValidationOutcome.ok(new InterpretationResult(action, activeIntent, null, null, null, Map.of()));
-            }
+        return switch (raw.action()) {
+            case START_INTENT -> validateStartIntent(raw, context);
+            case SWITCH_INTENT -> validateSwitchIntent(raw, context);
+            case PROVIDE_INPUT -> validateProvideInput(raw, context);
+            case CHANGE_VALUE -> validateChangeValue(raw, context);
+            case SELECT_OPTION -> validateSelectOption(raw, context);
+            case ACCEPT_SUGGESTION, REJECT_SUGGESTION -> validateSuggestion(raw, context);
+            case CONFIRM_ACTION, DECLINE_ACTION -> validateConfirmation(raw, context);
+            case CANCEL_FLOW -> validateCancel(raw, context);
             case ASK_QUESTION -> ValidationOutcome.ok(
-                    new InterpretationResult(action, activeIntent, null, null, null, Map.of()));
-            case CANCEL_FLOW -> {
-                if (activeIntent == null) {
-                    yield ValidationOutcome.invalid("Cannot cancel flow when no flow is active");
-                }
-                yield ValidationOutcome.ok(new InterpretationResult(action, activeIntent, null, null, null, Map.of()));
-            }
+                    new InterpretationResult(raw.action(), activeIntent, null, null, null, Map.of()));
             case UNKNOWN -> ValidationOutcome.ok(InterpretationResult.unknown());
         };
+    }
+
+    private ValidationOutcome validateStartIntent(InterpretationResult raw, InterpreterContext context) {
+        if (blankToNull(context.activeIntent()) != null) {
+            return ValidationOutcome.invalid("Cannot start intent while a flow is already active");
+        }
+        String intent = blankToNull(raw.intent());
+        String canonicalIntent = matchAllowedIntent(intent, context);
+        if (canonicalIntent == null || !hasFlowOrIsGeneral(canonicalIntent, context)) {
+            return ValidationOutcome.invalid("Unknown, disabled, or non-executable intent: " + safeLabel(intent));
+        }
+        Map<String, Object> filteredSlots = filterExtractedSlots(raw.extractedSlots(), collectSlotNamesForIntent(canonicalIntent, context));
+        Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(canonicalIntent, context));
+        return ValidationOutcome.ok(new InterpretationResult(
+                raw.action(), canonicalIntent, null, null, null, filteredSlots, filteredMentions));
+    }
+
+    private ValidationOutcome validateSwitchIntent(InterpretationResult raw, InterpreterContext context) {
+        String activeIntent = blankToNull(context.activeIntent());
+        if (activeIntent == null) {
+            return ValidationOutcome.invalid("Cannot switch intent when no flow is active");
+        }
+        String intent = blankToNull(raw.intent());
+        String canonicalIntent = matchAllowedIntent(intent, context);
+        if (canonicalIntent == null || !hasFlowOrIsGeneral(canonicalIntent, context)) {
+            return ValidationOutcome.invalid("Unknown, disabled, or non-executable target intent: " + safeLabel(intent));
+        }
+        if (canonicalIntent.equalsIgnoreCase(activeIntent)) {
+            return ValidationOutcome.invalid("Target intent matches the already active intent");
+        }
+        Map<String, Object> filteredSlots = filterExtractedSlots(raw.extractedSlots(), collectSlotNamesForIntent(canonicalIntent, context));
+        Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(canonicalIntent, context));
+        return ValidationOutcome.ok(new InterpretationResult(
+                raw.action(), canonicalIntent, null, null, null, filteredSlots, filteredMentions));
+    }
+
+    private ValidationOutcome validateProvideInput(InterpretationResult raw, InterpreterContext context) {
+        String activeIntent = blankToNull(context.activeIntent());
+        String expectedSlot = blankToNull(context.expectedSlot());
+        String slot = blankToNull(raw.slot());
+        String value = blankToNull(raw.value());
+        if (activeIntent == null
+                || context.currentStepType() != StepType.COLLECT
+                || expectedSlot == null
+                || slot == null
+                || !expectedSlot.equals(slot)
+                || !isCollectSlot(expectedSlot, activeIntent, context)
+                || value == null) {
+            return ValidationOutcome.invalid(
+                    "PROVIDE_INPUT requires a COLLECT step matching the expected slot and non-blank value");
+        }
+        Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
+        Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
+        return ValidationOutcome.ok(new InterpretationResult(
+                raw.action(), activeIntent, expectedSlot, value, null, filteredSlots, filteredMentions));
+    }
+
+    private ValidationOutcome validateChangeValue(InterpretationResult raw, InterpreterContext context) {
+        String activeIntent = blankToNull(context.activeIntent());
+        String slot = blankToNull(raw.slot());
+        String value = blankToNull(raw.value());
+        // null value = "re-open this slot" (options/ask again). Slot pehle se set ho, YA abhi wala SELECT step ho
+        // ("show me other doctors" doctor pick se pehle bhi chale).
+        boolean targetsActiveSelect = context.currentStepType() == StepType.SELECT
+                && slot != null && slot.equals(blankToNull(context.expectedSlot()));
+        if (activeIntent == null
+                || slot == null
+                || !isChangeableSlot(slot, activeIntent, context)
+                || (!context.collectedSlots().containsKey(slot) && !targetsActiveSelect)) {
+            return ValidationOutcome.invalid("CHANGE_VALUE must target a previously set slot (COLLECT or SELECT)");
+        }
+        Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
+        Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
+        return ValidationOutcome.ok(new InterpretationResult(
+                raw.action(), activeIntent, slot, value, null, filteredSlots, filteredMentions));
+    }
+
+    private ValidationOutcome validateSelectOption(InterpretationResult raw, InterpreterContext context) {
+        if (context.currentStepType() != StepType.SELECT) {
+            return ValidationOutcome.invalid("SELECT_OPTION is only allowed during a SELECT step");
+        }
+        String matchedOptionId = matchAvailableOption(blankToNull(raw.optionId()), context);
+        if (matchedOptionId == null) {
+            return ValidationOutcome.invalid("Selected optionId is not in available options");
+        }
+        String activeIntent = blankToNull(context.activeIntent());
+        Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
+        Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
+        return ValidationOutcome.ok(new InterpretationResult(raw.action(), activeIntent,
+                blankToNull(context.expectedSlot()), null, matchedOptionId, filteredSlots, filteredMentions));
+    }
+
+    private ValidationOutcome validateSuggestion(InterpretationResult raw, InterpreterContext context) {
+        OptionItem pending = context.pendingSuggestion();
+        String serverSuggestionId = pending == null ? null : blankToNull(pending.id());
+        if (serverSuggestionId == null) {
+            return ValidationOutcome.invalid("No pending suggestion exists to accept or reject");
+        }
+        // Accept/reject ke saath name kiye values rakhte hain (COLLECT value -> slot, SELECT value -> hint).
+        String activeIntent = blankToNull(context.activeIntent());
+        Map<String, Object> filteredSlots = filterActiveFlowExtractedSlots(raw.extractedSlots(), activeIntent, context);
+        Map<String, Object> filteredMentions = filterExtractedSlots(raw.mentions(), hintSlotNamesForIntent(activeIntent, context));
+        return ValidationOutcome.ok(new InterpretationResult(raw.action(), activeIntent,
+                blankToNull(context.expectedSlot()), null, serverSuggestionId, filteredSlots, filteredMentions));
+    }
+
+    private ValidationOutcome validateConfirmation(InterpretationResult raw, InterpreterContext context) {
+        if (context.currentStepType() != StepType.CONFIRM || !context.confirmationPending()) {
+            return ValidationOutcome.invalid("Confirmation action requires a pending CONFIRM step");
+        }
+        return ValidationOutcome.ok(new InterpretationResult(
+                raw.action(), blankToNull(context.activeIntent()), null, null, null, Map.of()));
+    }
+
+    private ValidationOutcome validateCancel(InterpretationResult raw, InterpreterContext context) {
+        String activeIntent = blankToNull(context.activeIntent());
+        if (activeIntent == null) {
+            return ValidationOutcome.invalid("Cannot cancel flow when no flow is active");
+        }
+        return ValidationOutcome.ok(new InterpretationResult(raw.action(), activeIntent, null, null, null, Map.of()));
     }
 
     private boolean hasFlowOrIsGeneral(String canonicalIntent, InterpreterContext context) {
