@@ -117,7 +117,8 @@ class InterpreterContextBuilderTest {
                 flowValidator
         );
 
-        InterpreterContext ctx = builder.build(null, null, null, List.of(), null, false, Map.of(), List.of());
+        InterpreterContext ctx = builder.build(
+                new InterpreterContextBuilder.ContextInput(null, null, null, List.of(), null, false, Map.of(), List.of()));
 
         assertThat(ctx.allowedIntents()).extracting(IntentInfo::name)
                 .containsExactly("BOOK_APPOINTMENT", "GENERAL");

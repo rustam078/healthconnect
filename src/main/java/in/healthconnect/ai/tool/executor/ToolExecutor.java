@@ -3,8 +3,8 @@ import in.healthconnect.ai.tool.repository.AiToolRepository;
 import in.healthconnect.ai.tool.entity.AiTool;
 import in.healthconnect.ai.tool.dto.ToolResult;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -19,22 +19,14 @@ import java.util.Set;
 // confirm-guard (write tools) -> run by type (API or SQL) -> return a result. The engine always comes
 // through here, so inputs are validated and failures are handled the same way everywhere (never throws).
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class ToolExecutor {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolExecutor.class);
 
     private final AiToolRepository toolRepository;
     private final HttpToolExecutor httpToolExecutor;
     private final SqlToolExecutor sqlToolExecutor;
     private final ObjectMapper objectMapper;
-
-    public ToolExecutor(AiToolRepository toolRepository, HttpToolExecutor httpToolExecutor,
-                        SqlToolExecutor sqlToolExecutor, ObjectMapper objectMapper) {
-        this.toolRepository = toolRepository;
-        this.httpToolExecutor = httpToolExecutor;
-        this.sqlToolExecutor = sqlToolExecutor;
-        this.objectMapper = objectMapper;
-    }
 
     public ToolResult execute(String toolName, Map<String, Object> params) {
         Map<String, Object> inputs = params == null ? Map.of() : params;
@@ -113,25 +105,6 @@ public class ToolExecutor {
         }
     }
 
-    // Return the first required key (from the input JSON Schema) that is missing/blank, or null if all present.
-//    private String firstMissingRequired(String schemaJson, Map<String, Object> inputs) {
-//        if (schemaJson == null || schemaJson.isBlank()) {
-//            return null;
-//        }
-//        try {
-//            JsonNode required = objectMapper.readTree(schemaJson).path("required");
-//            for (JsonNode keyNode : required) {
-//                String key = keyNode.asString();
-//                Object value = inputs.get(key);
-//                if (value == null || value.toString().isBlank()) {
-//                    return key;
-//                }
-//            }
-//        } catch (Exception e) {
-//            log.warn("[FLOW·ai][tool] bad input schema: {}", e.getMessage());
-//        }
-//        return null;
-//    }
     private String validateInputs(String schemaJson, Map<String, Object> inputs) {
 
         if (schemaJson == null || schemaJson.isBlank()) {

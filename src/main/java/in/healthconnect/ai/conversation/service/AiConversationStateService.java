@@ -142,7 +142,7 @@ public class AiConversationStateService {
                 state.getCollectedSlotsJson(), state.getHintsJson(), state.getStepOutputsJson(),
                 state.getAvailableOptionsJson(), state.getSelectedOptionJson(), state.getPendingSuggestionJson(),
                 state.isConfirmationPending(), state.getPendingConfirmationJson());
-        clearFlowMetadata(state);                 // pausedFlowJson ko haath nahi lagata
+        clearFlowMetadata(state);                 // current flow fields clear; pausedFlowJson neeche set hota
         state.setPausedFlowJson(writeJson(snapshot));
         state.setActiveIntent(agentIntentName.trim());
         state.setStatus(FlowExecutionStatus.ACTIVE);
@@ -302,34 +302,9 @@ public class AiConversationStateService {
         return toView(stateRepository.save(state));
     }
 
-    @Transactional
-    public ConversationStateView updateStepState(
-            Integer conversationId,
-            String userRef,
-            String stepId,
-            List<OptionItem> availableOptions,
-            OptionItem selectedOption,
-            OptionItem pendingSuggestion,
-            boolean confirmationPending,
-            Map<String, Object> pendingConfirmation
-    ) {
-        return updateStepState(
-                conversationId,
-                userRef,
-                stepId,
-                null,
-                availableOptions,
-                selectedOption,
-                pendingSuggestion,
-                confirmationPending,
-                pendingConfirmation
-        );
-    }
-
-    @Transactional
-    public ConversationStateView updateStepState(
-            Integer conversationId,
-            String userRef,
+    // Step-state snapshot ek param-object me (pehle updateStepState ke 8-9 params the). stepOutputUpdates
+    // null ho sakta (sirf options/confirmation update).
+    public record StepStateUpdate(
             String stepId,
             Map<String, Object> stepOutputUpdates,
             List<OptionItem> availableOptions,
@@ -338,29 +313,33 @@ public class AiConversationStateService {
             boolean confirmationPending,
             Map<String, Object> pendingConfirmation
     ) {
+    }
+
+    @Transactional
+    public ConversationStateView updateStepState(Integer conversationId, String userRef, StepStateUpdate update) {
         requireOwnedConversation(conversationId, userRef);
         AiConversationState state = requireState(conversationId);
         requireActive(state);
 
-        state.setCurrentStepId(stepId);
-        if (stepOutputUpdates != null && !stepOutputUpdates.isEmpty()) {
+        state.setCurrentStepId(update.stepId());
+        Map<String, Object> outputs = update.stepOutputUpdates();
+        if (outputs != null && !outputs.isEmpty()) {
             Map<String, Object> mergedOutputs = new LinkedHashMap<>(readMap(state.getStepOutputsJson()));
-            stepOutputUpdates.forEach((k, v) -> {
+            outputs.forEach((k, v) -> {
                 if (k != null && !k.isBlank() && v != null) {
                     mergedOutputs.put(k, v);
                 }
             });
             state.setStepOutputsJson(writeJson(mergedOutputs));
         }
-        state.setAvailableOptionsJson(availableOptions == null || availableOptions.isEmpty() ? null : writeJson(availableOptions));
-        state.setSelectedOptionJson(selectedOption == null ? null : writeJson(selectedOption));
-        state.setPendingSuggestionJson(pendingSuggestion == null ? null : writeJson(pendingSuggestion));
-        state.setConfirmationPending(confirmationPending);
+        List<OptionItem> opts = update.availableOptions();
+        state.setAvailableOptionsJson(opts == null || opts.isEmpty() ? null : writeJson(opts));
+        state.setSelectedOptionJson(update.selectedOption() == null ? null : writeJson(update.selectedOption()));
+        state.setPendingSuggestionJson(update.pendingSuggestion() == null ? null : writeJson(update.pendingSuggestion()));
+        state.setConfirmationPending(update.confirmationPending());
+        Map<String, Object> pending = update.pendingConfirmation();
         state.setPendingConfirmationJson(
-                confirmationPending && pendingConfirmation != null && !pendingConfirmation.isEmpty()
-                        ? writeJson(pendingConfirmation)
-                        : null
-        );
+                update.confirmationPending() && pending != null && !pending.isEmpty() ? writeJson(pending) : null);
         return toView(stateRepository.save(state));
     }
 

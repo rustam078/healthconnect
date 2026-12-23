@@ -7,6 +7,7 @@ import in.healthconnect.ai.engine.interpreter.InterpreterContext.IntentInfo;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.SlotDefinition;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
 import in.healthconnect.ai.engine.prompt.ResponseLimits;
+import in.healthconnect.ai.support.LlmJson;
 import in.healthconnect.ai.engine.service.LlmService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -60,9 +61,18 @@ public class OffFlowRouter {
             return chat(FALLBACK_REPLY, usage);
         }
         OffFlowDecision decision = parse(response.reply(), usage);
-        // Hallucinated intent se bachao: sirf allowed real intent hi start ho.
-        if (!decision.isChat() && !realIntentNames(context).contains(decision.intent())) {
-            return chat(FALLBACK_REPLY, usage);
+        // Hallucinated intent se bachao: sirf allowed real intent hi start ho. Match case-insensitive +
+        // canonical naam use karo (model se case drift ho to bhi valid intent drop na ho / lookup chale).
+        if (!decision.isChat()) {
+            String raw = decision.intent();
+            String canonical = realIntentNames(context).stream()
+                    .filter(name -> name.equalsIgnoreCase(raw))
+                    .findFirst().orElse(null);
+            if (canonical == null) {
+                return chat(FALLBACK_REPLY, usage);
+            }
+            decision = new OffFlowDecision(canonical, decision.extractedSlots(), decision.mentions(),
+                    decision.reply(), decision.usage());
         }
         log.info("[OFFFLOW] decision intent={} chat={} tokens={}", decision.intent(), decision.isChat(), usage.total());
         return decision;
@@ -71,7 +81,7 @@ public class OffFlowRouter {
     private OffFlowDecision parse(String rawReply, TokenUsage usage) {
         try {
             // LLM kabhi JSON ko fence/prose ke saath wrap karta -> sirf {...} nikaal ke parse karo.
-            JsonNode root = objectMapper.readTree(extractJsonObject(rawReply));
+            JsonNode root = objectMapper.readTree(LlmJson.extractObject(rawReply));
             if (root == null || !root.isObject()) {
                 return chat(rawReply.trim(), usage);
             }
@@ -151,13 +161,4 @@ public class OffFlowRouter {
         return (node == null || node.isNull() || !node.isString()) ? null : node.asString();
     }
 
-    // Pehle '{' se aakhri '}' tak ka hissa - fence/prose/trailing ``` sab ignore ho jaate hain.
-    private String extractJsonObject(String text) {
-        if (text == null) {
-            return "";
-        }
-        int start = text.indexOf('{');
-        int end = text.lastIndexOf('}');
-        return (start >= 0 && end > start) ? text.substring(start, end + 1) : text.trim();
-    }
 }

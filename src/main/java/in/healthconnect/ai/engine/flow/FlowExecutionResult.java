@@ -5,12 +5,15 @@ import in.healthconnect.ai.conversation.entity.FlowExecutionStatus;
 import in.healthconnect.ai.engine.dto.FlowExecutionView;
 import in.healthconnect.ai.engine.dto.FlowExecutionView.ToolExecutionSummary;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
+import lombok.Builder;
 
 import java.util.List;
 
 /**
- * Structured result returned by {@link FlowExecutionEngine}.
+ * Structured result returned by {@link FlowExecutionEngine}. Builder se banao - 13 fields positional
+ * nahi (3 adjacent booleans transpose ho jaate the); sirf non-default fields set karo.
  */
+@Builder
 public record FlowExecutionResult(
         String sessionId,
         String reply,

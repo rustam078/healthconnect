@@ -7,6 +7,7 @@ import in.healthconnect.ai.conversation.entity.FlowExecutionStatus;
 import in.healthconnect.ai.conversation.repository.AiConversationRepository;
 import in.healthconnect.ai.conversation.repository.AiConversationStateRepository;
 import in.healthconnect.ai.conversation.service.AiConversationStateService.ResumedConversationState;
+import in.healthconnect.ai.conversation.service.AiConversationStateService.StepStateUpdate;
 import in.healthconnect.ai.engine.interpreter.InterpreterContext.OptionItem;
 import in.healthconnect.ai.intent.entity.AgentMode;
 import in.healthconnect.ai.intent.entity.AiIntent;
@@ -194,16 +195,14 @@ class AiConversationStateServiceTest {
         assertThat(started.status()).isEqualTo(FlowExecutionStatus.ACTIVE);
 
         h.service.updateCollectedSlots(1, "user-42", Map.of("doctorId", 15, "specialtyId", 3));
-        h.service.updateStepState(
-                1,
-                "user-42",
+        h.service.updateStepState(1, "user-42", new StepStateUpdate(
                 "confirm_booking",
+                null,
                 List.of(new OptionItem("15", "Dr. Rao")),
                 new OptionItem("15", "Dr. Rao"),
                 new OptionItem("3", "Neurology"),
                 true,
-                Map.of("appointmentId", 99, "doctorId", 15)
-        );
+                Map.of("appointmentId", 99, "doctorId", 15)));
 
         ResumedConversationState resumed = h.service.resume(1, "user-42").orElseThrow();
         ConversationStateView view = resumed.state();
@@ -338,8 +337,8 @@ class AiConversationStateServiceTest {
 
         // Booking beech me - ek slot collected, select step pe.
         h.service.startIntent(1, "user-42", "BOOK_APPOINTMENT", Map.of("appointmentReason", "fever"));
-        h.service.updateStepState(1, "user-42", "select_specialty",
-                List.of(new OptionItem("5", "Cardiology", Map.of())), null, null, false, Map.of());
+        h.service.updateStepState(1, "user-42", new StepStateUpdate("select_specialty", null,
+                List.of(new OptionItem("5", "Cardiology", Map.of())), null, null, false, Map.of()));
 
         // Switch to MY_APPOINTMENTS (AGENT) -> booking pause ho jaaye.
         ConversationStateView paused = h.service.pauseForAgent(1, "user-42", "MY_APPOINTMENTS");

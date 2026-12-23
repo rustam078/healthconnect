@@ -10,6 +10,7 @@ import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.flow.StepExecutionResult.Status;
 import in.healthconnect.ai.engine.interpreter.InterpretationAction;
 import in.healthconnect.ai.engine.interpreter.InterpretationResult;
+import in.healthconnect.ai.engine.interpreter.InterpreterContext;
 import in.healthconnect.ai.engine.interpreter.MessageInterpreter.InterpretationOutcome;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
 import in.healthconnect.ai.engine.prompt.ResponseLimits;
@@ -118,21 +119,14 @@ public class FlowExecutionEngine {
                 yield executeLoop(sessionId, ctx);
             }
             case ASK_QUESTION -> answerGeneralChat(sessionId, CATCH_ALL_INTENT, recentHistory, userMessage);
-            default -> new FlowExecutionResult(
-                    sessionId,
-                    "How can I help you today? I can assist with hospital questions or booking an appointment.",
-                    null,
-                    null,
-                    FlowExecutionStatus.IDLE,
-                    false,
-                    false,
-                    false,
-                    List.of(),
-                    null,
-                    List.of(),
-                    TokenUsage.none(),
-                    null
-            );
+            default -> FlowExecutionResult.builder()
+                    .sessionId(sessionId)
+                    .reply("How can I help you today? I can assist with hospital questions or booking an appointment.")
+                    .status(FlowExecutionStatus.IDLE)
+                    .availableOptions(List.of())
+                    .toolExecutions(List.of())
+                    .tokenUsage(TokenUsage.none())
+                    .build();
         };
     }
 
@@ -150,21 +144,15 @@ public class FlowExecutionEngine {
         return switch (interp.action()) {
             case CANCEL_FLOW -> {
                 stateService.cancelFlow(convId, userRef);
-                yield new FlowExecutionResult(
-                        sessionId,
-                        "Okay, I have cancelled your current request. Let me know if you need anything else.",
-                        state.activeIntent(),
-                        null,
-                        FlowExecutionStatus.CANCELLED,
-                        false,
-                        false,
-                        false,
-                        List.of(),
-                        null,
-                        List.of(),
-                        TokenUsage.none(),
-                        null
-                );
+                yield FlowExecutionResult.builder()
+                        .sessionId(sessionId)
+                        .reply("Okay, I have cancelled your current request. Let me know if you need anything else.")
+                        .intent(state.activeIntent())
+                        .status(FlowExecutionStatus.CANCELLED)
+                        .availableOptions(List.of())
+                        .toolExecutions(List.of())
+                        .tokenUsage(TokenUsage.none())
+                        .build();
             }
             case ASK_QUESTION -> {
                 // SELECT (grounded) ya LIST (deterministic) step apna executor chalaye.
@@ -178,21 +166,19 @@ public class FlowExecutionEngine {
                         ? llm.reply()
                         : "I can help with that once we continue your request.";
                 TokenUsage usage = llm != null && llm.usage() != null ? llm.usage() : TokenUsage.none();
-                yield new FlowExecutionResult(
-                        sessionId,
-                        answer,
-                        state.activeIntent(),
-                        state.currentStepId(),
-                        FlowExecutionStatus.ACTIVE,
-                        !state.confirmationPending(),
-                        state.confirmationPending(),
-                        false,
-                        state.availableOptions(),
-                        state.pendingSuggestion(),
-                        List.of(),
-                        usage,
-                        null
-                );
+                yield FlowExecutionResult.builder()
+                        .sessionId(sessionId)
+                        .reply(answer)
+                        .intent(state.activeIntent())
+                        .currentStepId(state.currentStepId())
+                        .status(FlowExecutionStatus.ACTIVE)
+                        .waitingForInput(!state.confirmationPending())
+                        .waitingForConfirmation(state.confirmationPending())
+                        .availableOptions(state.availableOptions())
+                        .pendingSuggestion(state.pendingSuggestion())
+                        .toolExecutions(List.of())
+                        .tokenUsage(usage)
+                        .build();
             }
             case SWITCH_INTENT -> {
                 if (CATCH_ALL_INTENT.equalsIgnoreCase(interp.intent())) {
@@ -276,21 +262,19 @@ public class FlowExecutionEngine {
         }
         StepExecutionResult validation = collectExecutor.execute(validationCtx, collectStep);
         if (validation.status() != Status.CONTINUE) {
-            return new FlowExecutionResult(
-                    sessionId,
-                    validation.message(),
-                    state.activeIntent(),
-                    state.currentStepId(),
-                    FlowExecutionStatus.ACTIVE,
-                    true,
-                    false,
-                    false,
-                    state.availableOptions(),
-                    state.pendingSuggestion(),
-                    List.of(),
-                    TokenUsage.none(),
-                    validation.error()
-            );
+            return FlowExecutionResult.builder()
+                    .sessionId(sessionId)
+                    .reply(validation.message())
+                    .intent(state.activeIntent())
+                    .currentStepId(state.currentStepId())
+                    .status(FlowExecutionStatus.ACTIVE)
+                    .waitingForInput(true)
+                    .availableOptions(state.availableOptions())
+                    .pendingSuggestion(state.pendingSuggestion())
+                    .toolExecutions(List.of())
+                    .tokenUsage(TokenUsage.none())
+                    .error(validation.error())
+                    .build();
         }
 
         Object normalizedValue = validationCtx.getCollectedSlots().get(interp.slot());
@@ -397,78 +381,22 @@ public class FlowExecutionEngine {
                     persistIntermediateState(context, next != null ? next.id() : null);
                     if (next == null) {
                         stateService.completeFlow(context.getConversationId(), context.getUserRef());
-                        return new FlowExecutionResult(
-                                sessionId,
-                                "Completed.",
-                                context.getActiveIntent(),
-                                null,
-                                FlowExecutionStatus.COMPLETED,
-                                false,
-                                false,
-                                true,
-                                List.of(),
-                                null,
-                                context.getToolExecutions(),
-                                context.getAccumulatedTokenUsage(),
-                                null
-                        );
+                        return completedResult(sessionId, context, "Completed.");
                     }
                     context.setCurrentStepId(next.id());
                 }
                 case WAIT_INPUT -> {
                     persistIntermediateState(context, step.id());
-                    return new FlowExecutionResult(
-                            sessionId,
-                            stepResult.message(),
-                            context.getActiveIntent(),
-                            step.id(),
-                            FlowExecutionStatus.ACTIVE,
-                            true,
-                            false,
-                            false,
-                            context.getAvailableOptions(),
-                            context.getPendingSuggestion(),
-                            context.getToolExecutions(),
-                            context.getAccumulatedTokenUsage(),
-                            null
-                    );
+                    return waitInputResult(sessionId, context, step, stepResult);
                 }
                 case WAIT_CONFIRMATION -> {
                     persistIntermediateState(context, step.id());
-                    return new FlowExecutionResult(
-                            sessionId,
-                            stepResult.message(),
-                            context.getActiveIntent(),
-                            step.id(),
-                            FlowExecutionStatus.ACTIVE,
-                            false,
-                            true,
-                            false,
-                            List.of(),
-                            null,
-                            context.getToolExecutions(),
-                            context.getAccumulatedTokenUsage(),
-                            null
-                    );
+                    return confirmationResult(sessionId, context, step, stepResult);
                 }
                 case COMPLETED -> {
                     persistIntermediateState(context, null);
                     stateService.completeFlow(context.getConversationId(), context.getUserRef());
-                    return new FlowExecutionResult(
-                            sessionId,
-                            stepResult.message(),
-                            context.getActiveIntent(),
-                            null,
-                            FlowExecutionStatus.COMPLETED,
-                            false,
-                            false,
-                            true,
-                            List.of(),
-                            null,
-                            context.getToolExecutions(),
-                            context.getAccumulatedTokenUsage(),
-                            null
-                    );
+                    return completedResult(sessionId, context, stepResult.message());
                 }
                 case FAILED -> {
                     return failFlowWithMessage(sessionId, context, stepResult.message(), stepResult.error());
@@ -478,25 +406,73 @@ public class FlowExecutionEngine {
                     context.setAvailableOptions(List.of());
                     context.setPendingSuggestion(null);
                     persistIntermediateState(context, stepResult.targetStepId());
-                    return new FlowExecutionResult(
-                            sessionId,
-                            stepResult.message(),
-                            context.getActiveIntent(),
-                            stepResult.targetStepId(),
-                            FlowExecutionStatus.ACTIVE,
-                            true,
-                            false,
-                            false,
-                            List.of(),
-                            null,
-                            context.getToolExecutions(),
-                            context.getAccumulatedTokenUsage(),
-                            null
-                    );
+                    return gotoResult(sessionId, context, stepResult);
                 }
             }
         }
         return failFlow(sessionId, context, "Maximum flow transition limit (" + maxTransitions + ") exceeded");
+    }
+
+    // Flow poora hua - COMPLETED result (message + tool executions + tokens).
+    private FlowExecutionResult completedResult(String sessionId, FlowExecutionContext context, String message) {
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(message)
+                .intent(context.getActiveIntent())
+                .status(FlowExecutionStatus.COMPLETED)
+                .completed(true)
+                .availableOptions(List.of())
+                .toolExecutions(context.getToolExecutions())
+                .tokenUsage(context.getAccumulatedTokenUsage())
+                .build();
+    }
+
+    // Step user-input ka wait kar raha - options + suggestion ke saath.
+    private FlowExecutionResult waitInputResult(String sessionId, FlowExecutionContext context,
+                                                FlowStep step, StepExecutionResult stepResult) {
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(stepResult.message())
+                .intent(context.getActiveIntent())
+                .currentStepId(step.id())
+                .status(FlowExecutionStatus.ACTIVE)
+                .waitingForInput(true)
+                .availableOptions(context.getAvailableOptions())
+                .pendingSuggestion(context.getPendingSuggestion())
+                .toolExecutions(context.getToolExecutions())
+                .tokenUsage(context.getAccumulatedTokenUsage())
+                .build();
+    }
+
+    // CONFIRM step - yes/no ka wait.
+    private FlowExecutionResult confirmationResult(String sessionId, FlowExecutionContext context,
+                                                   FlowStep step, StepExecutionResult stepResult) {
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(stepResult.message())
+                .intent(context.getActiveIntent())
+                .currentStepId(step.id())
+                .status(FlowExecutionStatus.ACTIVE)
+                .waitingForConfirmation(true)
+                .availableOptions(List.of())
+                .toolExecutions(context.getToolExecutions())
+                .tokenUsage(context.getAccumulatedTokenUsage())
+                .build();
+    }
+
+    // GOTO - kisi aur step pe jump; us step pe wait.
+    private FlowExecutionResult gotoResult(String sessionId, FlowExecutionContext context, StepExecutionResult stepResult) {
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(stepResult.message())
+                .intent(context.getActiveIntent())
+                .currentStepId(stepResult.targetStepId())
+                .status(FlowExecutionStatus.ACTIVE)
+                .waitingForInput(true)
+                .availableOptions(List.of())
+                .toolExecutions(context.getToolExecutions())
+                .tokenUsage(context.getAccumulatedTokenUsage())
+                .build();
     }
 
     // Clear a step's collected value (in state and context) so, on jumping back to it, it asks again.
@@ -522,14 +498,14 @@ public class FlowExecutionEngine {
         stateService.updateStepState(
                 context.getConversationId(),
                 context.getUserRef(),
-                stepId,
-                context.getStepOutputs(),
-                context.getAvailableOptions(),
-                context.getSelectedOption(),
-                context.getPendingSuggestion(),
-                context.isConfirmationPending(),
-                context.getPendingConfirmation()
-        );
+                new AiConversationStateService.StepStateUpdate(
+                        stepId,
+                        context.getStepOutputs(),
+                        context.getAvailableOptions(),
+                        context.getSelectedOption(),
+                        context.getPendingSuggestion(),
+                        context.isConfirmationPending(),
+                        context.getPendingConfirmation()));
     }
 
     private FlowExecutionResult failFlow(String sessionId, FlowExecutionContext context, String errorReason) {
@@ -555,21 +531,17 @@ public class FlowExecutionEngine {
         String safeUserMsg = (userMessage == null || userMessage.isBlank())
                 ? "Sorry, I could not complete your request."
                 : userMessage;
-        return new FlowExecutionResult(
-                sessionId,
-                safeUserMsg,
-                context.getActiveIntent(),
-                context.getCurrentStepId(),
-                FlowExecutionStatus.FAILED,
-                false,
-                false,
-                false,
-                List.of(),
-                null,
-                context.getToolExecutions(),
-                context.getAccumulatedTokenUsage(),
-                errorReason
-        );
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(safeUserMsg)
+                .intent(context.getActiveIntent())
+                .currentStepId(context.getCurrentStepId())
+                .status(FlowExecutionStatus.FAILED)
+                .availableOptions(List.of())
+                .toolExecutions(context.getToolExecutions())
+                .tokenUsage(context.getAccumulatedTokenUsage())
+                .error(errorReason)
+                .build();
     }
 
     private FlowExecutionResult answerGeneralChat(
@@ -584,21 +556,15 @@ public class FlowExecutionEngine {
                 ? llm.reply()
                 : "How can I help you with HealthConnect today?";
         TokenUsage usage = llm != null && llm.usage() != null ? llm.usage() : TokenUsage.none();
-        return new FlowExecutionResult(
-                sessionId,
-                reply,
-                intent,
-                null,
-                FlowExecutionStatus.IDLE,
-                false,
-                false,
-                false,
-                List.of(),
-                null,
-                List.of(),
-                usage,
-                null
-        );
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(reply)
+                .intent(intent)
+                .status(FlowExecutionStatus.IDLE)
+                .availableOptions(List.of())
+                .toolExecutions(List.of())
+                .tokenUsage(usage)
+                .build();
     }
 
     // Agent se wapas aane pe rukey hue flow ko dobara prompt karo (step re-execute nahi, sirf re-display
@@ -623,8 +589,13 @@ public class FlowExecutionEngine {
                     + "**? Reply **yes**, or name a different option (or **cancel** to stop).";
         }
         if (state.availableOptions() != null && !state.availableOptions().isEmpty()) {
-            return "Please pick one of the options above — reply with its letter (A, B, C …) "
-                    + "or name it (or **cancel** to stop).";
+            // Resume pe options state se dobara dikhao (tool re-run nahi) taaki user seedha pick kar sake.
+            StringBuilder sb = new StringBuilder("Please pick one (reply with its letter, or **cancel** to stop):");
+            List<InterpreterContext.OptionItem> opts = state.availableOptions();
+            for (int i = 0; i < opts.size(); i++) {
+                sb.append("\n**").append((char) ('A' + (i % 26))).append(".** ").append(opts.get(i).label());
+            }
+            return sb.toString();
         }
         return "Please reply to the last question, or type **cancel** to stop.";
     }
@@ -637,21 +608,20 @@ public class FlowExecutionEngine {
     ) {
         ConversationStateView state = resumed != null ? resumed.state() : null;
         boolean active = state != null && state.status() == FlowExecutionStatus.ACTIVE;
-        return new FlowExecutionResult(
-                sessionId,
-                message,
-                state != null ? state.activeIntent() : null,
-                state != null ? state.currentStepId() : null,
-                state != null ? state.status() : FlowExecutionStatus.IDLE,
-                active && !state.confirmationPending(),
-                active && state.confirmationPending(),
-                false,
-                state != null ? state.availableOptions() : List.of(),
-                state != null ? state.pendingSuggestion() : null,
-                List.of(),
-                TokenUsage.none(),
-                error
-        );
+        return FlowExecutionResult.builder()
+                .sessionId(sessionId)
+                .reply(message)
+                .intent(state != null ? state.activeIntent() : null)
+                .currentStepId(state != null ? state.currentStepId() : null)
+                .status(state != null ? state.status() : FlowExecutionStatus.IDLE)
+                .waitingForInput(active && !state.confirmationPending())
+                .waitingForConfirmation(active && state.confirmationPending())
+                .availableOptions(state != null ? state.availableOptions() : List.of())
+                .pendingSuggestion(state != null ? state.pendingSuggestion() : null)
+                .toolExecutions(List.of())
+                .tokenUsage(TokenUsage.none())
+                .error(error)
+                .build();
     }
 
     private FlowExecutionContext contextFrom(

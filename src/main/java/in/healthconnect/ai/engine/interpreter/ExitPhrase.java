@@ -9,7 +9,10 @@ public final class ExitPhrase {
 
     private static final int MAX_EXIT_WORDS = 3;
     private static final Set<String> EXIT_WORDS = Set.of(
-            "bas", "done", "thanks", "thank", "bye", "exit", "khatam", "nahi", "cancel", "finish", "ok", "okay");
+            "bas", "done", "thanks", "thank", "bye", "exit", "khatam", "cancel", "finish");
+    // "ok"/"nahi" akele exit NAHI (wo agent ke sawaal ka accept/decline ho sakte); exit-word ke saath
+    // ignore ho jaate hain ("ok bye" = exit). Warna active agent me "ok" galti se exit kar deta tha.
+    private static final Set<String> FILLER = Set.of("ok", "okay", "nahi", "please", "pls");
 
     private ExitPhrase() {
     }
@@ -24,7 +27,7 @@ public final class ExitPhrase {
         }
         boolean sawExit = false;
         for (String word : words) {
-            if (word.isBlank()) {
+            if (word.isBlank() || FILLER.contains(word)) {
                 continue;
             }
             if (!EXIT_WORDS.contains(word)) {

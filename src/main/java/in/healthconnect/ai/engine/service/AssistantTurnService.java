@@ -202,8 +202,8 @@ public class AssistantTurnService {
         String what = "BOOK_APPOINTMENT".equalsIgnoreCase(paused.activeIntent())
                 ? "appointment booking" : "pichhla request";
         String stage = paused.confirmationPending() ? "confirm hona baaki hai" : "poora hona baaki hai";
-        return "\n\n---\n⏳ _Reminder: aapki **" + what + "** abhi " + stage
-                + ". Wapas jaane ke liye **continue** ya **bas** likhein._";
+        return "\n\n---\n⏳ Reminder: aapki **" + what + "** abhi " + stage
+                + ". Wapas jaane ke liye **continue** likhein.";
     }
 
     // Active booking FLOW ke beech interpreter ne AGENT intent pe switch maanga -> booking snapshot me

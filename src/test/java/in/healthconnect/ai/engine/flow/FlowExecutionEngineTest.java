@@ -465,7 +465,8 @@ class FlowExecutionEngineTest {
         EngineHarness h = new EngineHarness();
         AiConversation conv2 = h.seedDefaults();
         ConversationStateView started = h.stateService.startIntent(1, "patient-1", "BOOK_APPOINTMENT", Map.of());
-        h.stateService.updateStepState(1, "patient-1", "non_existent_step", null, null, null, false, null);
+        h.stateService.updateStepState(1, "patient-1", new AiConversationStateService.StepStateUpdate(
+                "non_existent_step", null, null, null, null, false, null));
         ResumedConversationState broken = h.stateService.resume(1, "patient-1").orElseThrow();
         FlowExecutionResult missingStepRes = h.run(
                 "hi", broken,
@@ -484,7 +485,8 @@ class FlowExecutionEngineTest {
 
         h.stateService.startIntent(1, "patient-1", "BOOK_APPOINTMENT", Map.of(
                 "appointmentReason", "headache", "date", "2026-12-06", "doctorId", 15, "startTime", "10:00"));
-        h.stateService.updateStepState(1, "patient-1", "confirm_appointment", null, null, null, true, Map.of());
+        h.stateService.updateStepState(1, "patient-1", new AiConversationStateService.StepStateUpdate(
+                "confirm_appointment", null, null, null, null, true, Map.of()));
 
         ResumedConversationState resumed = h.stateService.resume(1, "patient-1").orElseThrow();
         FlowExecutionResult res = h.run(

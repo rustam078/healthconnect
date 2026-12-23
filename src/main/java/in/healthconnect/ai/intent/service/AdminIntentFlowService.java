@@ -8,6 +8,7 @@ import in.healthconnect.ai.intent.entity.AiIntent;
 import in.healthconnect.ai.intent.repository.AiIntentRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -34,7 +35,9 @@ public class AdminIntentFlowService {
     }
 
     // Ek intent = ek active flow. Pehle se active flow ho to usi ko update karo (naya row nahi); purane
-    // active duplicates inactive kar do taaki interpreter ko hamesha ek hi flow mile.
+    // active duplicates inactive kar do taaki interpreter ko hamesha ek hi flow mile. @Transactional - dono
+    // writes (extras deactivate + naya save) ek saath, warna fail pe intent zero-active-flow reh sakta.
+    @Transactional
     public AiIntentFlow create(String flowJson) {
         FlowDefinition definition = validator.validate(flowJson);
         AiIntent intent = intentByName(definition.intent());

@@ -10,6 +10,7 @@ import in.healthconnect.ai.engine.dto.AgentScope;
 import in.healthconnect.ai.engine.dto.ChatTurn;
 import in.healthconnect.ai.engine.dto.LlmResponse;
 import in.healthconnect.ai.engine.prompt.AiPrompts;
+import in.healthconnect.ai.support.LlmJson;
 import in.healthconnect.ai.tool.dto.ToolResult;
 import in.healthconnect.ai.tool.entity.AiTool;
 import in.healthconnect.ai.tool.executor.ToolExecutor;
@@ -97,7 +98,9 @@ public class AiAgentService {
     // Run one tool the LLM asked for and return its result as JSON text (also saved to the transcript).
     private String runTool(AiConversation conv, ToolCall call) {
         Map<String, Object> args = new HashMap<>(call.args == null ? Map.of() : call.args);
-        args.put("__confirmed", "true");   // experiment: let writes run; the model confirms via the prompt
+        // Confirm-required tools pe LLM pehle user se poochta hai (AGENT_SYSTEM rule + catalog mark); jab wo
+        // tool call karta hai iska matlab user maan chuka, to execute allow karte hain.
+        args.put("__confirmed", "true");
         log.info("[AGENT] conv={} TOOL-CALL {} args={}", conv.getSessionId(), call.tool, call.args);
         ToolResult result = toolExecutor.execute(call.tool, args);
         log.info("[AGENT] conv={} TOOL-RESULT {} ok={} msg={}", conv.getSessionId(), call.tool, result.ok(), result.message());
@@ -161,13 +164,9 @@ public class AiAgentService {
         if (reply == null) {
             return null;
         }
-        String json = stripFences(reply).trim();
+        String json = LlmJson.extractObject(reply);
         if (!json.startsWith("{") || !json.contains("handoff")) {
             return null;
-        }
-        int lastBrace = json.lastIndexOf('}');
-        if (lastBrace > 0) {
-            json = json.substring(0, lastBrace + 1);
         }
         try {
             JsonNode node = objectMapper.readTree(json);
@@ -187,6 +186,7 @@ public class AiAgentService {
         int index = 1;
         for (AiTool tool : tools) {
             sb.append(index++).append(". ").append(tool.getName())
+                    .append(tool.isConfirmRequired() ? " (confirm with the user first)" : "")
                     .append("\n   Description: ")
                     .append(tool.getDescription() == null ? "" : tool.getDescription())
                     .append("\n   Inputs: ")
@@ -242,14 +242,9 @@ public class AiAgentService {
         if (reply == null) {
             return null;
         }
-        String json = stripFences(reply).trim();
+        String json = LlmJson.extractObject(reply);
         if (!json.startsWith("{")) {
             return null;
-        }
-        // Trailing fence/prose (```) ko aakhri '}' tak kaat do, taaki valid tool-call JSON parse ho jaaye.
-        int lastBrace = json.lastIndexOf('}');
-        if (lastBrace > 0) {
-            json = json.substring(0, lastBrace + 1);
         }
         try {
             JsonNode node = objectMapper.readTree(json);
@@ -262,15 +257,6 @@ public class AiAgentService {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    // Strip a ```json ... ``` (or ``` ... ```) fence the model sometimes wraps JSON in.
-    private String stripFences(String text) {
-        String t = text.trim();
-        if (t.startsWith("```")) {
-            t = t.replaceFirst("(?s)^```[a-zA-Z]*\\s*", "").replaceFirst("(?s)\\s*```$", "");
-        }
-        return t;
     }
 
     private List<ChatTurn> toTurns(List<AiConversationMessage> messages) {

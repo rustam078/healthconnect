@@ -91,7 +91,7 @@ class MessageInterpreterTest {
                 }
         );
         return new InterpreterContextBuilder(intentRepo, flowRepo, new FlowDefinitionValidator(jsonMapper))
-                .build(null, null, null, List.of(), null, false, Map.of(), List.of());
+                .build(new InterpreterContextBuilder.ContextInput(null, null, null, List.of(), null, false, Map.of(), List.of()));
     }
 
     private InterpreterContext simpleContext() {

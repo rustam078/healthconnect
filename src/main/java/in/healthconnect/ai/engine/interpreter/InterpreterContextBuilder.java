@@ -50,10 +50,10 @@ public class InterpreterContextBuilder {
 
     public InterpreterContext buildFromState(ResumedConversationState resumed, List<ChatTurn> recentHistory) {
         if (resumed == null || resumed.state() == null || resumed.state().status() != FlowExecutionStatus.ACTIVE) {
-            return build(null, null, null, List.of(), null, false, Map.of(), recentHistory);
+            return build(new ContextInput(null, null, null, List.of(), null, false, Map.of(), recentHistory));
         }
         ConversationStateView state = resumed.state();
-        return build(
+        return build(new ContextInput(
                 state.activeIntent(),
                 resumed.pinnedFlow(),
                 state.currentStepId(),
@@ -61,32 +61,11 @@ public class InterpreterContextBuilder {
                 state.pendingSuggestion(),
                 state.confirmationPending(),
                 state.collectedSlots(),
-                recentHistory
-        );
+                recentHistory));
     }
 
-    public InterpreterContext build(
-            String activeIntent,
-            FlowDefinition flowDefinition,
-            String currentStepId,
-            List<OptionItem> availableOptions,
-            OptionItem pendingSuggestion,
-            boolean confirmationPending,
-            List<ChatTurn> recentHistory
-    ) {
-        return build(
-                activeIntent,
-                flowDefinition,
-                currentStepId,
-                availableOptions,
-                pendingSuggestion,
-                confirmationPending,
-                Map.of(),
-                recentHistory
-        );
-    }
-
-    public InterpreterContext build(
+    // Interpreter context banane ke inputs ek param-object me (pehle build ke 7-8 params the).
+    public record ContextInput(
             String activeIntent,
             FlowDefinition flowDefinition,
             String currentStepId,
@@ -96,6 +75,17 @@ public class InterpreterContextBuilder {
             Map<String, Object> collectedSlots,
             List<ChatTurn> recentHistory
     ) {
+    }
+
+    public InterpreterContext build(ContextInput in) {
+        String activeIntent = in.activeIntent();
+        FlowDefinition flowDefinition = in.flowDefinition();
+        String currentStepId = in.currentStepId();
+        List<OptionItem> availableOptions = in.availableOptions();
+        OptionItem pendingSuggestion = in.pendingSuggestion();
+        boolean confirmationPending = in.confirmationPending();
+        Map<String, Object> collectedSlots = in.collectedSlots();
+        List<ChatTurn> recentHistory = in.recentHistory();
         List<AiIntent> enabledIntents = intentRepository.findByEnabledTrueOrderByIdAsc();
         List<IntentInfo> allowedIntents = new ArrayList<>();
         Map<String, List<SlotDefinition>> intentExtractableSlots = new LinkedHashMap<>();

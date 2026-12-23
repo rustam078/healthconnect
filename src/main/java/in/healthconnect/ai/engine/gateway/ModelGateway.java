@@ -4,6 +4,7 @@ import in.healthconnect.ai.engine.config.AiModel;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatModel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Service;
 
@@ -12,16 +13,13 @@ import java.util.Map;
 // Turns the enabled ai_model row (key/base-url/model from the DB) into a usable ChatClient, and
 // caches it until that config changes. One place that connects DB config to the LLM.
 @Service
+@RequiredArgsConstructor
 public class ModelGateway {
 
     private final AiModelRepository modelRepository;
 
     private volatile ChatClient cachedClient;
     private volatile String cachedSignature;
-
-    public ModelGateway(AiModelRepository modelRepository) {
-        this.modelRepository = modelRepository;
-    }
 
     // The ChatClient for the currently enabled model, or null if none is configured.
     public ChatClient chatClient() {

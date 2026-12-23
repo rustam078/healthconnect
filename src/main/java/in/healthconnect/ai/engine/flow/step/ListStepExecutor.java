@@ -45,35 +45,44 @@ public class ListStepExecutor implements FlowStepExecutor {
             return StepExecutionResult.failed("Flow configuration error.", "LIST step missing tool: " + step.id());
         }
         int pageSize = (step.pageSize() != null && step.pageSize() > 0) ? step.pageSize() : DEFAULT_PAGE_SIZE;
-        int page = currentPage(context, step);
+        Paging paging = new Paging(step, currentPage(context, step), pageSize);
         String message = context.getRawUserMessage() == null ? "" : context.getRawUserMessage().trim();
 
         if (isMore(message)) {
-            return handleMore(context, step, page, pageSize);
+            return handleMore(context, paging);
         }
         if (PURE_NUMBER.matcher(message).matches()) {
-            return handlePick(context, step, page, pageSize, Integer.parseInt(message));
+            return handlePick(context, paging, Integer.parseInt(message));
         }
         // Pehli baar aaye, ya kuch aur bola — bas current page dikha do.
-        return renderCurrent(context, step, page, pageSize);
+        return renderCurrent(context, paging);
     }
 
-    private StepExecutionResult handleMore(FlowExecutionContext context, FlowStep step, int page, int pageSize) {
-        List<Map<String, Object>> nextItems = loadPage(context, step, page + 1, pageSize);
+    // LIST pagination ka chhota param-object: kaunsa step, kaunsa page, kitne items.
+    private record Paging(FlowStep step, int page, int pageSize) {
+        Paging atPage(int newPage) {
+            return new Paging(step, newPage, pageSize);
+        }
+    }
+
+    private StepExecutionResult handleMore(FlowExecutionContext context, Paging paging) {
+        FlowStep step = paging.step();
+        List<Map<String, Object>> nextItems = loadPage(context, paging.atPage(paging.page() + 1));
         if (nextItems == null) {
             return toolFailed(step);
         }
         if (nextItems.isEmpty()) {
-            List<Map<String, Object>> current = loadPage(context, step, page, pageSize);
+            List<Map<String, Object>> current = loadPage(context, paging);
             return StepExecutionResult.waitInput(
                     "Bas, itne hi hain.\n\n" + render(step, current == null ? List.of() : current, false));
         }
-        setPage(context, step, page + 1);
-        return StepExecutionResult.waitInput(render(step, nextItems, nextItems.size() == pageSize));
+        setPage(context, step, paging.page() + 1);
+        return StepExecutionResult.waitInput(render(step, nextItems, nextItems.size() == paging.pageSize()));
     }
 
-    private StepExecutionResult handlePick(FlowExecutionContext context, FlowStep step, int page, int pageSize, int choice) {
-        List<Map<String, Object>> items = loadPage(context, step, page, pageSize);
+    private StepExecutionResult handlePick(FlowExecutionContext context, Paging paging, int choice) {
+        FlowStep step = paging.step();
+        List<Map<String, Object>> items = loadPage(context, paging);
         if (items == null) {
             return toolFailed(step);
         }
@@ -81,21 +90,22 @@ public class ListStepExecutor implements FlowStepExecutor {
             applyPick(context, step, items.get(choice - 1));
             return StepExecutionResult.nextStep();
         }
-        return StepExecutionResult.waitInput("Us number ka appointment nahi mila. " + render(step, items, items.size() == pageSize));
+        return StepExecutionResult.waitInput("Us number ka appointment nahi mila. " + render(step, items, items.size() == paging.pageSize()));
     }
 
-    private StepExecutionResult renderCurrent(FlowExecutionContext context, FlowStep step, int page, int pageSize) {
-        List<Map<String, Object>> items = loadPage(context, step, page, pageSize);
+    private StepExecutionResult renderCurrent(FlowExecutionContext context, Paging paging) {
+        FlowStep step = paging.step();
+        List<Map<String, Object>> items = loadPage(context, paging);
         if (items == null) {
             return toolFailed(step);
         }
-        if (items.isEmpty() && page == 0) {
+        if (items.isEmpty() && paging.page() == 0) {
             String empty = (step.emptyMessage() != null && !step.emptyMessage().isBlank())
                     ? step.emptyMessage() : "Abhi aapke paas koi appointment nahi hai.";
             return StepExecutionResult.completed(empty);
         }
-        setPage(context, step, page);
-        return StepExecutionResult.waitInput(render(step, items, items.size() == pageSize));
+        setPage(context, step, paging.page());
+        return StepExecutionResult.waitInput(render(step, items, items.size() == paging.pageSize()));
     }
 
     // Chuni hui item ka id (agle step ke liye) + readable label save karo, aur raw item ko is step ka output bana do.
@@ -111,8 +121,9 @@ public class ListStepExecutor implements FlowStepExecutor {
     }
 
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> loadPage(FlowExecutionContext context, FlowStep step, int page, int pageSize) {
-        ToolResult result = toolExecutionPort.execute(step.tool(), Map.of("page", page, "size", pageSize), false);
+    private List<Map<String, Object>> loadPage(FlowExecutionContext context, Paging paging) {
+        FlowStep step = paging.step();
+        ToolResult result = toolExecutionPort.execute(step.tool(), Map.of("page", paging.page(), "size", paging.pageSize()), false);
         context.recordToolExecution(step.tool(), result.ok(), result.message());
         if (!result.ok()) {
             return null;
