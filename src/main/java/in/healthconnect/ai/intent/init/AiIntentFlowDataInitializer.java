@@ -57,7 +57,6 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
                   "slot": "appointmentReason",
                   "valueType": "STRING",
                   "required": true,
-                  "prompt": "Please describe your health problem or the reason for your consultation.",
                   "prompts": [
                     "Please describe your health problem or the reason for your consultation.",
                     "What's bothering you? Tell me your symptoms or the reason for your visit.",
@@ -98,7 +97,6 @@ public class AiIntentFlowDataInitializer implements CommandLineRunner {
                   "slot": "date",
                   "valueType": "DATE",
                   "required": true,
-                  "prompt": "Which date would you prefer for your appointment?",
                   "prompts": [
                     "Which date would you prefer for your appointment?",
                     "What date works best for your visit?",
